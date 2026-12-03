@@ -1,195 +1,161 @@
 # Databricks notebook source
-# DBTITLE 1,Python Generator
-import json, ssl, random, time, uuid
-from datetime import datetime, timedelta
-from kafka import KafkaProducer
+# MAGIC %md
+# MAGIC # Payment generator (`%run ./resources/00_datagenerator`, after `00_config` and `00_reference_data`)
+# MAGIC
+# MAGIC Produces **shared-schema** payments to `kafka_topic` (key = `customer_id`) over MSK IAM. Patterns follow
+# MAGIC the Feature Views add-on: everyday spend, legit travel and cross-border look-alikes, **card testing**
+# MAGIC bursts, **account takeover** transfers to high-risk countries, and **amount spikes**.
+# MAGIC
+# MAGIC Ground truth never goes on the topic. Each injected pattern's `txn_id`s are buffered on the driver and written
+# MAGIC to the Delta side table `generated_labels` by `flush_labels()`, so decision accuracy can be measured afterwards.
+# MAGIC
+# MAGIC **Run this before starting Real-Time Mode queries, and call `flush_labels()` after stopping them.** On an RTM
+# MAGIC cluster every query, batch included, needs task slots for all its stages at once, so batch Spark work must not
+# MAGIC compete with running RTM queries. Producing to Kafka uses no Spark.
 
-# --- Read config from spark.conf (set by Scala in Section 1) ---
-kafka_servers = spark.conf.get("demo.kafka.brokers.tls")
-input_topic   = spark.conf.get("demo.topic.input")
+# COMMAND ----------
 
-# --- SSL context for AWS MSK ---
-ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-ssl_context.check_hostname = False
-ssl_context.verify_mode = ssl.CERT_NONE
+import json
+import random
+import time
+import uuid
+import zlib
+from datetime import datetime, timezone
 
-# --- Create Kafka producer ---
-producer = KafkaProducer(
-    bootstrap_servers=kafka_servers,
-    security_protocol="SSL",
-    ssl_context=ssl_context,
-    value_serializer=lambda v: json.dumps(v).encode('utf-8'),
-    request_timeout_ms=10000,
-    api_version_auto_timeout_ms=10000
-)
+from confluent_kafka import Producer
 
-# --- Constants ---
-CARD_IDS = [f"card_{str(i).zfill(4)}" for i in range(1, 6)]
-MERCHANT_IDS = [f"merch_{str(i).zfill(4)}" for i in range(1, 11)]
-DEVICE_FINGERPRINTS = [f"dfp_{uuid.uuid4().hex[:8]}" for _ in range(50)]
-US_CITIES = [
-    {"name": "New York",    "lat": 40.7128, "lon": -74.0060},
-    {"name": "Los Angeles", "lat": 34.0522, "lon": -118.2437},
-    {"name": "Chicago",     "lat": 41.8781, "lon": -87.6298},
-    {"name": "Houston",     "lat": 29.7604, "lon": -95.3698},
-    {"name": "Seattle",     "lat": 47.6062, "lon": -122.3321},
-    {"name": "Miami",       "lat": 25.7617, "lon": -80.1918}
-]
+producer = Producer({**kafka_client_conf(), "linger.ms": 5, "acks": "1"})
 
-# --- Helper: send one transaction to Kafka ---
-def send_transaction(transaction):
-    try:
-        future = producer.send(input_topic, value=transaction)
-        future.get(timeout=10)
-        print(f"  Sent: {transaction['transaction_id']} | Card: {transaction['card_id']} | Amount: ${transaction['amount_usd']:.2f}")
-    except Exception as e:
-        print(f"  Error: {type(e).__name__}: {e}")
+# A working set of real customers from the reference table, with a stable per-customer usual amount.
+_pool = [r.asDict() for r in spark.table(CUSTOMERS).orderBy(F.xxhash64("customer_id")).limit(2_000).collect()]
+for c in _pool:
+    c["base_amount"] = round(15 + zlib.crc32(c["customer_id"].encode()) % 9000 / 100.0, 2)  # 15 to 105
+    c["traveler"] = zlib.crc32((c["customer_id"] + "t").encode()) % 10 == 0
 
-# --- Normal transaction generator ---
-def generate_normal_transaction():
-    city = random.choice(US_CITIES)
-    return {
-        "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-        "card_id": random.choice(CARD_IDS),
-        "merchant_id": random.choice(MERCHANT_IDS),
-        "merchant_category": random.choice(["GROCERY", "GAS", "DINING"]),
-        "amount_usd": round(random.uniform(5.0, 150.0), 2),
-        "currency": "USD",
-        "channel": random.choice(["POS", "ONLINE"]),
-        "ip_country": "US",
-        "device_fingerprint": random.choice(DEVICE_FINGERPRINTS),
-        "latitude": city["lat"] + random.uniform(-0.1, 0.1),
-        "longitude": city["lon"] + random.uniform(-0.1, 0.1),
-        "event_time": datetime.utcnow().isoformat() + "Z"
-    }
+LABELS = f"`{catalog}`.`{schema}`.generated_labels"
+spark.sql(f"CREATE TABLE IF NOT EXISTS {LABELS} (txn_id STRING, customer_id STRING, pattern STRING, "
+          f"is_fraud INT, produced_at TIMESTAMP)")
+_label_buf: list[tuple] = []
 
-# --- Fraud pattern: velocity burst (rapid small txns + big purchase) ---
-def generate_velocity_burst(card_id):
-    city = random.choice(US_CITIES)
-    txns = [{
-        "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-        "card_id": card_id,
-        "merchant_id": random.choice(MERCHANT_IDS),
-        "merchant_category": "ELECTRONICS",
-        "amount_usd": round(random.uniform(0.99, 5.0), 2),
-        "currency": "USD",
-        "channel": "ONLINE",
-        "ip_country": random.choice(["RO", "NG", "CN"]),
-        "device_fingerprint": f"dfp_fraud_{uuid.uuid4().hex[:8]}",
-        "latitude": city["lat"],
-        "longitude": city["lon"],
-        "event_time": (datetime.utcnow() + timedelta(seconds=i*5)).isoformat() + "Z"
-    } for i in range(5)]
-    # Big purchase after the probing transactions
-    txns.append({
-        "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-        "card_id": card_id,
-        "merchant_id": "merch_0001",
-        "merchant_category": "ELECTRONICS",
-        "amount_usd": round(random.uniform(800.0, 2000.0), 2),
-        "currency": "USD",
-        "channel": "ONLINE",
-        "ip_country": random.choice(["RO", "NG"]),
-        "device_fingerprint": f"dfp_fraud_{uuid.uuid4().hex[:8]}",
-        "latitude": city["lat"],
-        "longitude": city["lon"],
-        "event_time": (datetime.utcnow() + timedelta(seconds=30)).isoformat() + "Z"
-    })
-    return txns
 
-# --- Fraud pattern: impossible geo travel ---
-def generate_geo_impossible(card_id):
-    return [
-        {
-            "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-            "card_id": card_id,
-            "merchant_id": random.choice(MERCHANT_IDS),
-            "merchant_category": "DINING",
-            "amount_usd": round(random.uniform(50.0, 150.0), 2),
-            "currency": "USD",
-            "channel": "POS",
-            "ip_country": "US",
-            "device_fingerprint": random.choice(DEVICE_FINGERPRINTS),
-            "latitude": 40.7128, "longitude": -74.0060,  # New York
-            "event_time": datetime.utcnow().isoformat() + "Z"
-        },
-        {
-            "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-            "card_id": card_id,
-            "merchant_id": random.choice(MERCHANT_IDS),
-            "merchant_category": "ELECTRONICS",
-            "amount_usd": round(random.uniform(300.0, 800.0), 2),
-            "currency": "GBP",
-            "channel": "ONLINE",
-            "ip_country": "GB",
-            "device_fingerprint": f"dfp_fraud_{uuid.uuid4().hex[:8]}",
-            "latitude": 51.5074, "longitude": -0.1278,  # London
-            "event_time": (datetime.utcnow() + timedelta(seconds=60)).isoformat() + "Z"
-        }
-    ]
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
-# --- Fraud pattern: amount spike ---
-def generate_amount_spike(card_id):
-    return [{
-        "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-        "card_id": card_id,
-        "merchant_id": "merch_0005",
-        "merchant_category": "JEWELRY",
-        "amount_usd": round(random.uniform(2000.0, 5000.0), 2),
-        "currency": "USD",
-        "channel": "ONLINE",
-        "ip_country": random.choice(["RO", "NG", "RU"]),
-        "device_fingerprint": f"dfp_fraud_{uuid.uuid4().hex[:8]}",
-        "latitude": random.choice(US_CITIES)["lat"],
-        "longitude": random.choice(US_CITIES)["lon"],
-        "event_time": datetime.utcnow().isoformat() + "Z"
-    }]
 
-# --- Fraud pattern: small probe / card testing ---
-def generate_small_probe(card_id):
-    """$0.50-$3 card test from Nigeria, online gift cards."""
-    return [{
-        "transaction_id": f"txn_{uuid.uuid4().hex[:8]}",
-        "card_id": card_id,
-        "merchant_id": "merch_0006",
-        "merchant_category": "GIFT_CARDS",
-        "amount_usd": round(random.uniform(0.50, 3.0), 2),
-        "currency": "USD",
-        "channel": "ONLINE",
-        "ip_country": "NG",
-        "device_fingerprint": f"dfp_fraud_{uuid.uuid4().hex[:8]}",
-        "latitude": random.choice(US_CITIES)["lat"],
-        "longitude": random.choice(US_CITIES)["lon"],
-        "event_time": datetime.utcnow().isoformat() + "Z"
-    }]
+def _payment(c: dict, amount: float, payment_type: str, category: str, dest: str | None = None) -> dict:
+    return {"txn_id": f"txn_{uuid.uuid4().hex[:16]}", "customer_id": c["customer_id"],
+            "account_id": f"acct_{c['customer_id'][5:]}_1", "event_time": _now_iso(),
+            "amount": round(amount, 2), "payment_type": payment_type, "merchant_category": category,
+            "origin_country": c["home_country"], "dest_country": dest or c["home_country"]}
 
-# --- Convenience: inject a named fraud pattern ---
-def inject_fraud_pattern(pattern_type):
-    card_id = random.choice(CARD_IDS)
-    print(f"\nINJECTING FRAUD PATTERN: {pattern_type} on {card_id}")
-    patterns = {
-        "velocity":    generate_velocity_burst,
-        "geo":         generate_geo_impossible,
-        "amount":      generate_amount_spike,
-        "small_probe": generate_small_probe,
-    }
-    if pattern_type not in patterns:
-        print(f"Unknown pattern: {pattern_type}. Choose from: {list(patterns.keys())}")
-        return
-    for txn in patterns[pattern_type](card_id):
-        send_transaction(txn)
-        time.sleep(1)
-    print(f"Pattern '{pattern_type}' injected.\n")
 
-# --- Baseline traffic generator ---
-def run_baseline_generator(duration_seconds=60, tps=5):
-    print(f"Generating baseline traffic for {duration_seconds}s at {tps} TPS...")
-    start_time = time.time()
-    count = 0
-    while time.time() - start_time < duration_seconds:
-        send_transaction(generate_normal_transaction())
-        count += 1
-        time.sleep(1.0 / tps)
-    print(f"Baseline generation complete. Sent {count} transactions.")
+def send(p: dict, pattern: str = "normal", is_fraud: int = 0) -> None:
+    producer.produce(kafka_topic, key=p["customer_id"], value=json.dumps(p))
+    producer.poll(0)
+    if pattern != "normal":
+        _label_buf.append((p["txn_id"], p["customer_id"], pattern, is_fraud, datetime.now(timezone.utc)))
 
-print("Data generator functions ready.")
+
+def flush_labels() -> None:
+    """Write buffered labels to Delta (a Spark batch write). Call when no RTM queries are running."""
+    producer.flush(30)
+    if _label_buf:
+        spark.createDataFrame(_label_buf, "txn_id string, customer_id string, pattern string, is_fraud int, "
+                                          "produced_at timestamp").write.mode("append").saveAsTable(LABELS)
+        _label_buf.clear()
+
+
+def normal_payment() -> dict:
+    c = random.choice(_pool)
+    r = random.random()
+    if c["traveler"] and r < 0.3:  # legit look-alike: spending abroad while travelling
+        return _payment(c, max(3.0, random.gauss(c["base_amount"], 15) + 5), "card_present",
+                        random.choice(["dining", "travel", "retail"]), random.choice(TRAVEL))
+    if r < 0.05:  # legit look-alike: cross-border online shopping
+        return _payment(c, random.uniform(2, 60), "ecommerce", "digital_goods", random.choice(ONLINE_ABROAD))
+    if r < 0.08:  # legit look-alike: family remittance
+        return _payment(c, random.uniform(100, 600), "p2p_transfer", "transfer", random.choice(FAMILY))
+    if r < 0.085:  # legit look-alike: large family wire, often to a high-risk country
+        return _payment(c, random.uniform(800, 5_000), "wire", "transfer", random.choice(FAMILY))
+    pt = random.choices(["card_present", "ecommerce", "ach"], [0.6, 0.3, 0.1])[0]
+    return _payment(c, max(1.0, random.gauss(c["base_amount"], c["base_amount"] * 0.35)), pt,
+                    random.choice(["grocery", "fuel", "dining", "retail", "utilities"]))
+
+
+# --- Fraud patterns (each returns the list of payments it produced) ---------------------------------------
+
+def card_testing(c: dict | None = None, n: int | None = None, gap_s: float = 0.4) -> list[dict]:
+    """5 to 20 tiny ecommerce payments within seconds, abroad (stolen card being tested)."""
+    c = c or random.choice(_pool)
+    out = []
+    dest = random.choice(ONLINE_ABROAD)
+    for _ in range(n or random.randint(5, 20)):
+        p = _payment(c, random.uniform(0.5, 5.0), "ecommerce", "digital_goods", dest)
+        send(p, "card_testing", 1)
+        out.append(p)
+        time.sleep(gap_s)
+    return out
+
+
+def account_takeover(c: dict | None = None) -> list[dict]:
+    """1 to 3 large wires or p2p transfers to a high-risk country the customer never used."""
+    c = c or random.choice(_pool)
+    out = []
+    dest = random.choice(HIGH_RISK)
+    for _ in range(random.randint(1, 3)):
+        p = _payment(c, random.uniform(1_500, 9_000), random.choice(["wire", "p2p_transfer"]), "transfer", dest)
+        send(p, "account_takeover", 1)
+        out.append(p)
+        time.sleep(1.0)
+    return out
+
+
+def amount_spike(c: dict | None = None) -> list[dict]:
+    """One payment at 8x to 30x the customer's usual amount."""
+    c = c or random.choice(_pool)
+    p = _payment(c, c["base_amount"] * random.uniform(8, 30), "ecommerce", random.choice(["electronics", "jewelry"]))
+    send(p, "amount_spike", 1)
+    return [p]
+
+
+def legit_burst(c: dict | None = None) -> list[dict]:
+    """Legit look-alike: 5 to 12 small in-app (gaming) purchases within seconds, at home. Labelled is_fraud=0."""
+    c = c or random.choice(_pool)
+    out = []
+    for _ in range(random.randint(5, 12)):
+        p = _payment(c, random.uniform(0.99, 4.99), "ecommerce", "gaming")
+        send(p, "legit_burst", 0)
+        out.append(p)
+        time.sleep(0.4)
+    return out
+
+
+def inject_fraud_pattern(pattern: str) -> list[dict]:
+    fns = {"card_testing": card_testing, "account_takeover": account_takeover, "amount_spike": amount_spike,
+           "legit_burst": legit_burst}
+    if pattern not in fns:
+        raise ValueError(f"unknown pattern {pattern!r}; choose from {list(fns)}")
+    out = fns[pattern]()
+    producer.flush(30)
+    print(f"injected {pattern}: {len(out)} payment(s) for {out[0]['customer_id']}")
+    return out
+
+
+def run_baseline_generator(duration_seconds: int = 60, tps: int = 20, fraud_rate: float = 0.0) -> int:
+    """Steady everyday traffic. fraud_rate > 0 mixes in random fraud patterns (labelled)."""
+    print(f"baseline traffic: {tps} payments/s for {duration_seconds}s (fraud_rate={fraud_rate})")
+    sent, end = 0, time.time() + duration_seconds
+    while time.time() < end:
+        t0 = time.time()
+        for _ in range(tps):
+            send(normal_payment())
+            sent += 1
+        if fraud_rate and random.random() < fraud_rate:
+            sent += len(random.choice([card_testing, account_takeover, amount_spike])())
+        time.sleep(max(0.0, 1.0 - (time.time() - t0)))
+    producer.flush(30)
+    print(f"sent {sent} payments")
+    return sent
+
+
+print(f"generator ready: {len(_pool):,} customers, topic {kafka_topic}")

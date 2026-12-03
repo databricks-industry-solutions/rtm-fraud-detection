@@ -1,86 +1,59 @@
+# Databricks Asset Bundle: Real-Time Mode fraud detection accelerator.
+#
+# CORE (default): the DIY Real-Time Mode track on classic compute.
+#   databricks bundle deploy -t dev -p <profile>
+#   databricks bundle run rtm_fraud_diy -t dev -p <profile>
+#
+# Nothing workspace-specific is committed. The host comes from your CLI profile; override variables with --var.
 bundle:
-  name: rtm_fraud_detection
+  name: rtm-fraud-detection
+
+sync:
+  exclude:
+    - apps/fraud-console/node_modules
+  include:
+    - apps/fraud-console/dist/**
+    - apps/fraud-console/client/dist/**
+
+include:
+  - resources/*.yml
 
 variables:
-  project_name:
-    description: "Name of the solution accelerator"
-    default: "rtm-fraud-detection"
-
-  warehouse_id:
-    lookup:
-      warehouse: "Shared Unity Catalog Serverless"
-
-  environment:
-    description: "Deployment environment (dev, staging, prod)"
-    default: "dev"
+  catalog:
+    description: Unity Catalog catalog for all accelerator assets
+    default: fins_industry_solutions
+  schema:
+    description: Schema for all accelerator assets (per-user by default)
+    default: rtm_fraud_${workspace.current_user.short_name}
+  kafka_connection:
+    description: Existing Unity Catalog Kafka connection (holds the bootstrap servers)
+    default: msk_kafka
+  service_credential:
+    description: UC service credential used for Kafka auth (MSK IAM via databricks.serviceCredential)
+    default: msk_kafka
+  kafka_topic:
+    description: Payments topic (shared schema; key = customer_id)
+    default: rtm-fraud-payments-${workspace.current_user.short_name}
+  lakebase_project:
+    description: Lakebase Autoscaling project the managed sink writes to (created if missing)
+    default: rtm-fraud
+  spark_version:
+    description: Databricks Runtime for Real-Time Mode (classic). 19.x enables Kinesis polling and sink merge strategies
+    default: 19.x-scala2.13
+  node_type_id:
+    description: Worker and driver node type (AWS default; use an equivalent on Azure or GCP)
+    default: i3.xlarge
+  num_workers:
+    description: >-
+      Fixed worker count. RTM holds task slots = sum over running queries of (source partitions + shuffle partitions);
+      RTM_01 runs 3 routing queries x (2 + 4) = 18 slots plus a monitor, so 6 x i3.xlarge (24 cores) by default.
+    default: 6
 
 targets:
   dev:
-    default: true
     mode: development
-
-resources:
-  jobs:
-    rtm_fraud_detection_workflow:
-      name: "${var.project_name} - Fraud Detection Workflow"
-
-      job_clusters:
-        - job_cluster_key: rtm_cluster
-          new_cluster:
-            spark_version: "18.0.x-scala2.13"
-            num_workers: 6
-            node_type_id: "i3.xlarge"
-            driver_node_type_id: "i3.xlarge"
-            runtime_engine: STANDARD
-            data_security_mode: SINGLE_USER
-            spark_conf:
-              spark.databricks.streaming.realTimeMode.enabled: "true"
-              spark.sql.shuffle.partitions: "4"
-            aws_attributes:
-              availability: ON_DEMAND
-              zone_id: auto
-
-      tasks:
-        # Step 0: Introduction / Overview
-        - task_key: introduction
-          job_cluster_key: rtm_cluster
-          notebook_task:
-            notebook_path: "./notebooks/00_Introduction.py"
-
-        # Step 1: Quick Start (self-contained RTM demo, no Kafka)
-        - task_key: quick_start
-          depends_on:
-            - task_key: introduction
-          job_cluster_key: rtm_cluster
-          notebook_task:
-            notebook_path: "./notebooks/RTM_00_Quick_Start.py"
-
-        # Step 2: Full fraud detection with Kafka + stateful processing
-        - task_key: fraud_detection_streaming
-          depends_on:
-            - task_key: quick_start
-          job_cluster_key: rtm_cluster
-          notebook_task:
-            notebook_path: "./notebooks/RTM_01_Introduction_fraud_detection.py"
-
-        # Step 3: ML-powered fraud detection with Lakebase + MLflow
-        - task_key: advanced_ml_fraud
-          depends_on:
-            - task_key: fraud_detection_streaming
-          job_cluster_key: rtm_cluster
-          notebook_task:
-            notebook_path: "./notebooks/RTM_02_Advanced_fraud_detection_ml.py"
-
-  # Uncomment when app deployment is available on this workspace
-  # apps:
-  #   fraud_dashboard:
-  #     name: "rtm-fraud-dashboard-${var.environment}"
-  #     description: "Real-time fraud detection dashboard powered by Lakebase"
-  #     source_code_path: "./apps"
-
-  # Uncomment if you add a Lakeview dashboard
-  # dashboards:
-  #   fraud_dashboard:
-  #     display_name: "RTM Fraud Detection Dashboard"
-  #     file_path: "./dashboards/fraud_dashboard.lvdash.json"
-  #     warehouse_id: "${var.warehouse_id}"
+    default: true
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

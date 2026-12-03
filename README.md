@@ -4,254 +4,212 @@
 [![Unity Catalog](https://img.shields.io/badge/Unity_Catalog-Enabled-00A1C9?style=for-the-badge)](https://docs.databricks.com/en/data-governance/unity-catalog/index.html)
 [![Real-Time Mode](https://img.shields.io/badge/Real--Time_Mode-Sub_300ms-00C851?style=for-the-badge)](https://docs.databricks.com/aws/en/structured-streaming/real-time.html)
 
----
+Score every payment **before it settles** with Spark Structured Streaming **Real-Time Mode** (RTM): sub-300 ms end
+to end, the same Spark APIs you already use, and no separate streaming engine.
 
-## Overview
+The accelerator gives you **options** rather than one prescribed stack:
 
-This repository contains an end-to-end implementation of **real-time fraud detection** using Databricks **Real-Time Mode** in Apache Spark Structured Streaming. It demonstrates how to detect and block fraudulent transactions in **sub-300ms** — directly on the Databricks Data Intelligence Platform, with no separate streaming engine required.
+| Track | What you own | What Databricks manages | Compute |
+|---|---|---|---|
+| **DIY (core, default)** | Stateful logic (`transformWithState`), rules and model scoring in-stream | Lakebase sink (credentials, upserts, retries) | Classic, Real-Time Mode |
+| **DIY, serverless variant** | The same state and rules | Pipeline infrastructure | Serverless Lakeflow pipeline, Real-Time Mode |
+| **Feature Views add-on (optional)** | Feature definitions | Streaming feature pipelines (Real-Time Mode), online store, point-in-time training, Model Serving | Serverless |
 
-Fraud detection demands sub-second latency — a fraudulent transaction must be blocked *before* it settles. Historically this has meant licensing separate specialized streaming engines outside the data platform, adding cost, operational complexity, and yet another tool to integrate and maintain. Traditional micro-batch processing simply can't meet the latency these workloads require, forcing teams to operate two parallel stacks.
+All tracks read **the same payment stream** with the same event schema, so you can run DIY alone, or run DIY and the
+Feature Views add-on side by side on identical traffic and compare them in the fraud console.
 
-With [**Real-Time Mode**](https://www.databricks.com/blog/introducing-real-time-mode-apache-sparktm-structured-streaming), Databricks brings **sub-300ms end-to-end latency** directly into Spark Structured Streaming — same APIs, same platform, no separate engine needed.
-
-### What this solution does
-
-- **Detect fraud in sub-300ms** using Real-Time Mode's `trigger(realTime=...)` for continuous processing
-- **Track per-card velocity** with `transformWithState` (stateful processing with TTL-based expiration)
-- **Enrich transactions** using dictionary-based merchant and card profile lookups (no `BroadcastExchange` overhead)
-- **Score transactions with ML** using a RandomForest model trained with MLflow, served as a Spark UDF
-- **Stream features to Lakebase** (managed PostgreSQL) as an online feature store for sub-millisecond reads
-- **Monitor fraud in real time** with a Streamlit-based Databricks App dashboard
-
-While this example focuses on financial fraud, the same architecture applies to any low-latency streaming use case — real-time bidding, IoT anomaly detection, network intrusion detection, e-commerce session scoring, supply-chain event processing, and so on.
-
+All data is synthetic.
 
 ## Architecture
 
-![Real-Time fraud detection architecture](images/Image1.png)
+```
+ payments (key = customer_id) ──► Kafka (UC connection + service credential)
+                                      │
+   DIY core: Real-Time Mode on classic compute (DBR 19.x)          Feature Views add-on (optional, serverless)
+   parse → transformWithState per customer                         Stream → Rolling 5m / 10m + Sawtooth 30d
+     (5m velocity, 10m spend, 30d amount profile,                  (RTM pipelines) + batch + on-demand features
+      destinations seen; TTL; seeded from history)                  → Lakebase online store
+   → rules (explainable) → model (UDF) → APPROVE / STEP_UP / DECLINE → route-optimized Model Serving scorer
+   → MANAGED LAKEBASE SINK: rtm_diy.decisions, rtm_diy.customer_state
+   → Kafka decision topics
+                                      ▼
+            Fraud console (Databricks App): live decisions, reasons, latency; DIY vs Feature Views
+```
 
-Events flow from Kafka through Spark Real-Time Mode (parse → velocity tracking → enrichment → scoring → routing), with Lakebase serving as the online feature store and the Databricks App providing live monitoring on top.
+### What the DIY track demonstrates
 
-The technologies used:
+- **Real-Time Mode:** `trigger(realTime=...)`, with continuous processing and checkpoints every N minutes.
+- **`transformWithState`:** per-customer List, Value and Map state with TTL. **Score before update**: features describe
+  the customer before the current payment. **Initial state** seeds profiles from history (the DIY equivalent of a backfill).
+- **Explainable rules** (RTM_01), then a **model** (RTM_02) that clears the legit look-alikes the rules flag, such as
+  in-app micro-payment bursts and family remittances.
+- **Managed Lakebase streaming sink** (`writeStream.format("postgresql")`, `upsertkey`, DBR 19 merge strategies). It
+  replaces the hand-written `foreach` writer: no credential handling, and no token TTL.
 
-1. **Real-Time Mode** — sub-300ms streaming with `trigger(realTime=...)` for continuous processing
-2. **transformWithState** — per-key stateful processing with TTL for velocity tracking
-3. **Lakebase** — managed PostgreSQL as an online feature store, written via the public `foreach` sink
-4. **MLflow** — model training, versioning, and serving as a Spark UDF
-5. **Databricks Apps** — Streamlit-based live fraud monitoring dashboard
-6. **Delta Lake & Unity Catalog** — unified data storage and governance
+### Measured (dev workspace, DBR 19.x, 3× i3.xlarge, MSK in the same region over a private network)
 
----
+| Path | p50 | p90 | p99 / max |
+|---|---|---|---|
+| RTM Kafka → Kafka (stateless) | 6 ms | 12 ms | 234 ms p99 |
+| RTM stateful → managed Lakebase sink (produce → visible in Lakebase) | 87 ms | 117 ms | 138 ms max |
+| Same with merge strategy `latestBy(event_ms)` | 100 ms | 104 ms | 108 ms max |
+| **Full DIY path**: Python `transformWithState` + rules + model + managed sink, event → committed in Lakebase (20 payments/s, tuned) | **79 ms** | **175 ms** | startup tail |
 
-## Recommended path: manual cluster + run the notebooks step-by-step
+Tuning that mattered for the full path, measured before → after:
+- sink `batchinterval` 100 ms → 10 ms took the commit step from 154 to 16 ms p50;
+- Python `transformWithState` input batching 50 → 5 ms took in-stream scoring from 190 to 59 ms p50.
 
-> **For your first run, we recommend the manual path.** Real-Time Mode has specific cluster requirements that are easy to misconfigure, and running the streaming notebooks one at a time gives you a chance to inspect each stage's metrics, latency, and Lakebase state. Once you understand the flow, you can fall back to the [Asset Bundle path](#advanced-asset-bundle-deployment) for repeatable deployments.
+Both are set in `resources/00_config.py`.
 
-### Prerequisites
+Your numbers depend on network distance to the brokers, partitions, operators and cluster size.
 
-- A Databricks workspace with Unity Catalog enabled
-- Databricks CLI installed and authenticated ([installation guide](https://docs.databricks.com/en/dev-tools/cli/install))
-- Permissions to create clusters and Lakebase instances
-- (For Steps 2 & 3) A Kafka cluster, AWS MSK or Confluent Cloud 
+## Repository layout
 
-### Step 1: Create a Real-Time Mode cluster
-
-Real-Time Mode is picky about cluster configuration. 
-
-| Setting | Required value |
+| Path | Purpose |
 |---|---|
-| Databricks Runtime | **`18.0 LTS`** (Spark 4.x, Scala 2.13). Newer runtimes may have RTM regressions; pin to this LTS version for now. |
-| Access mode | **Dedicated** (Single User) |
-| Photon acceleration | **Disabled** (runtime engine: STANDARD) |
-| Autoscaling | **Disabled** — use a fixed worker count |
-| Workers | 6 × `i3.xlarge` (or equivalent on Azure / GCP). Driver same. |
-| Spark config | `spark.databricks.streaming.realTimeMode.enabled true`<br>`spark.sql.shuffle.partitions 4` |
+| `notebooks/RTM_00_Quick_Start.py` | Self-contained RTM demo (rate source, no Kafka). Start here |
+| `notebooks/RTM_01_Introduction_fraud_detection.py` | DIY rules: Kafka → state → rules → Kafka decision topics |
+| `notebooks/RTM_02_Advanced_fraud_detection_ml.py` | DIY ML: train, register @champion, score in-stream, managed Lakebase sink |
+| `notebooks/RTM_03_DIY_scoring_service.py` | Long-running DIY scoring service, started and stopped by the fraud console |
+| `notebooks/resources/rtm_fraud_core.py` | Shared core: event schema, `CustomerStateProcessor`, rules, model features |
+| `notebooks/resources/00_*.py` | Config (Kafka/Lakebase), reference data, generator, training history |
+| `notebooks/pipelines/rtm_fraud_serverless.py` | Serverless Lakeflow pipeline variant (RTM, Kafka sink) |
+| `notebooks/fv_addon/` | Optional Feature Views add-on (batch, streaming and on-demand features, scorer) |
+| `apps/fraud-console/` | Fraud console Databricks App (AppKit: React + Express) |
+| `resources/` | Bundle jobs, pipeline and add-on targets |
 
+## Prerequisites
 
-### Step 2: (For RTM_01 and RTM_02 only) Set up the Kafka secret scope
+- A Unity Catalog workspace. Classic compute is required for the DIY core, because RTM in notebooks and jobs runs on
+  classic only.
+- A Kafka cluster, plus a Unity Catalog **Kafka connection** and **service credential**. The code uses Amazon MSK with
+  IAM.
+- **Network reachability from classic compute to the brokers**: the same or a peered VPC, or a security-group rule for
+  the workspace egress IP on public MSK. Serverless reaches public endpoints through Databricks' serverless egress.
+- Permission to create a Lakebase project (the `lakebase_project` variable; created if missing).
+- Databricks CLI v0.270+.
 
-The Quick Start notebook (`RTM_00`) does **not** require Kafka. You only need this for the full pipeline notebooks.
+Cluster settings for Real-Time Mode, which the bundle job sets for you:
 
-```bash
-# 1. Create a secret scope
-databricks secrets create-scope my-kafka-scope
+| Setting | Value |
+|---|---|
+| Runtime | **DBR 19.x** (Kinesis polling, sink merge strategies) |
+| Access mode | Dedicated |
+| Photon | Off |
+| Autoscaling | Off (fixed workers) |
+| Spark conf | `spark.databricks.streaming.realTimeMode.enabled true` |
+| Size | Task slots ≥ Σ over running queries of (source partitions + shuffle partitions). RTM_01 = 3 × (2 + 4) = 18 → 6 × i3.xlarge |
 
-# 2. Store your Kafka TLS bootstrap servers (port 9094)
-databricks secrets put-secret my-kafka-scope kafka-bootstrap-servers-tls \
-  --string-value "b-1.your-cluster.kafka.region.amazonaws.com:9094,b-2.your-cluster.kafka.region.amazonaws.com:9094"
+### Real-Time Mode gotchas (all handled in this repo)
 
-# 3. (Optional) Plaintext bootstrap servers (port 9092)
-databricks secrets put-secret my-kafka-scope kafka-bootstrap-servers-plaintext \
-  --string-value "b-1.your-cluster.kafka.region.amazonaws.com:9092"
-```
+- **Every query holds slots for all its stages, batch queries included.** Do batch Spark work (reference loads,
+  history, label writes) before starting RTM queries or after stopping them. If you don't, new queries fail with
+  `CONCURRENT_SCHEDULER_INSUFFICIENT_SLOT`. Give demo notebooks that leave a `display()` query running their own cluster.
+- **Keep scan stages out of the RTM plan.** A broadcast join against a Delta table adds its scan stage, one task per
+  file split, to every query's slot budget. Collect small reference data into a local relation first, and `coalesce(1)` it: `createDataFrame` over many rows is parallelized across all cluster cores, which silently adds a stage that wide (`local_customers`).
+- **Keep UDF closures small.** Large captured objects are shipped as broadcast files, which is fragile on long-running
+  tasks. Load the model once per Python worker from a UC Volume instead (`load_model_cached`).
+- **Use row-at-a-time Python UDFs for scoring.** Pandas UDFs, including `mlflow.pyfunc.spark_udf`, batch through Arrow
+  and perform poorly at RTM's per-record batch size.
+- **`current_timestamp()` is fixed for the whole long-running batch.** Use a per-row UDF (`wallclock_ts`) for decision
+  timestamps, and let Lakebase stamp `commit_ts DEFAULT clock_timestamp()` for true end-to-end latency.
+- **Tune for latency at modest rates:** lower the sink `batchinterval` and Python state input batching (see above).
+- **Seed state on a new checkpoint** with `transformWithState(initialState=...)`. Otherwise every customer starts cold,
+  a state distribution the model never saw in training.
 
-Then, when you open `RTM_01` and `RTM_02` in your workspace, set the `secret_scope` widget at the top of each notebook to your scope name (e.g., `my-kafka-scope`).
-
-### Step 3: Clone the repo into your workspace
-
-From the Databricks UI: **Workspace** → click your home folder → **Create** → **Git folder** → paste `https://github.com/databricks-industry-solutions/rtm-fraud-detection.git`.
-
-Or via the CLI:
-
-```bash
-databricks repos create \
-  --url https://github.com/databricks-industry-solutions/rtm-fraud-detection.git \
-  --provider gitHub \
-  --path /Workspace/Users/your.name@your-company.com/rtm-fraud-detection
-```
-
-### Step 4: Run the notebooks
-
-Open each notebook in your workspace, attach the `rtm-fraud-cluster` you just created, and run cells top-to-bottom. Run them **in order**, one at a time — don't kick them off as a job until you've validated the flow once.
-
-#### `00_Introduction`
-**Read this first.** Context-only notebook — the business problem, architecture, prerequisites. No code execution.
-
-#### `RTM_00_Quick_Start`
-Self-contained RTM demo with **zero external dependencies**. Uses the built-in `rate` source and `display()` for output. **Five minutes** to validate that Real-Time Mode works on your cluster. If this doesn't show sub-300ms latency, fix the cluster before moving on.
-
-#### `RTM_01_Introduction_fraud_detection`
-End-to-end Kafka pipeline with:
-- Stateful velocity tracking via `transformWithState` (per-card transaction counting with TTL)
-- Dictionary-based enrichment for merchant/card profile lookups
-- Weighted multi-signal fraud scoring with explainable features
-- Routing to approved / flagged / blocked output Kafka topics
-
-*Requires: Kafka with TLS on port 9094, secret scope set up in Step 2.*
-
-#### `RTM_02_Advanced_fraud_detection_ml`
-Upgrades from rules to ML:
-- **Streams features to Lakebase** (online feature store) using the public `foreach` sink and a custom `LakebaseFeatureWriter` (see `notebooks/resources/00_lakebase_writer`)
-- **Trains a RandomForest model** tracked in MLflow
-- **Scores transactions in real-time** with the model loaded as a Spark UDF
-
-*Requires: Kafka + a Lakebase instance.*
-
-### Step 5: Deploy the fraud monitoring dashboard
-
-Once `RTM_02` has populated Lakebase with at least a few minutes of feature and score rows, deploy the Streamlit app in `apps/` as a Databricks App. The app reads directly from Lakebase via a resource binding (no manual connection strings) and renders total transactions, decision breakdown, recent fraud scores, and a fraud-probability distribution. The sidebar has an optional 10-second auto-refresh toggle.
-
-**Prerequisites**
-
-- `RTM_02` has been run and is populating the Lakebase tables `fraud_scores` and `card_features`.
-- You know the Lakebase **instance name** you used in `RTM_02` (the value of the `lakebase_instance` widget).
-- The same Lakebase database (default `databricks_postgres`).
-
-#### Option A — Deploy via the Databricks UI
-
-1. **Compute** → **Apps** → **Create App**
-2. Name it (e.g., `rtm-fraud-dashboard`) and pick a workspace folder for the metadata
-3. Under **Source code path**, point to the `apps/` folder of this repo in your workspace, e.g.
-   `/Workspace/Users/<your-email>/rtm-fraud-detection/apps`
-4. Under **Resources**, click **Add resource** → **Database**:
-   - **Resource name**: `lakebase-db` (any name; the app reads `PG*` env vars regardless)
-   - **Database instance**: pick your Lakebase instance — the same one used in `RTM_02`
-   - **Database name**: `databricks_postgres` (or whatever you set `LAKEBASE_DATABASE` to)
-   - **Permission**: `CAN_CONNECT_AND_CREATE`
-5. Click **Create**, then **Deploy**
-
-The app reads its config from the `PG*` environment variables that the Lakebase resource binding auto-injects (`PGHOST`, `PGUSER`, `PGDATABASE`, `PGPORT`, `PGSSLMODE`, `PGAPPNAME`). You do **not** need to configure connection strings manually.
-
-When deployment finishes, the **App URL** is shown in the app's overview page — click it to open the live dashboard.
-
-#### Option B — Deploy via the CLI
+## Deploy and run
 
 ```bash
-# 1. Sync the apps/ folder into your workspace (skip if already there via Git Folder)
-databricks workspace import-dir apps/ \
-  /Workspace/Users/<your-email>/rtm-fraud-detection/apps --overwrite
+databricks bundle deploy -t dev -p <profile> \
+  --var catalog=<catalog> --var schema=<schema> \
+  --var kafka_connection=<uc-kafka-connection> --var service_credential=<uc-service-credential>
 
-# 2. Create the app
-databricks apps create rtm-fraud-dashboard \
-  --description "Real-time fraud detection dashboard powered by Lakebase"
+# DIY core: quick start -> rules (RTM_01) -> ML + Lakebase (RTM_02)
+databricks bundle run rtm_fraud_diy -t dev -p <profile> --var ...
 
-# 3. Deploy the source code with the Lakebase resource binding
-databricks apps deploy rtm-fraud-dashboard \
-  --source-code-path /Workspace/Users/<your-email>/rtm-fraud-detection/apps
+# Long-running DIY scoring service (or press Warm up in the fraud console)
+databricks bundle run rtm_fraud_diy_service -t dev -p <profile> --var ...
+
+# Serverless variant (continuous pipeline; stop it when done)
+databricks bundle run rtm_fraud_serverless -t dev -p <profile> --var ...
 ```
 
-After deploy, fetch the app URL:
+For your first run, the notebooks can also be opened and run cell by cell on a cluster with the settings above.
+
+### Fraud console (Databricks App)
 
 ```bash
-databricks apps get rtm-fraud-dashboard --output json | jq -r .url
+# DIY core + console in DIY mode (needs a SQL warehouse for the payment generator's customer lookup)
+scripts/deploy_app.sh -t dev_console -p <profile> --var warehouse_id=<id> --var ...
+uv run --with "databricks-sdk>=0.70" --with "psycopg[binary]" scripts/grant_app_access.py --profile <profile> \
+  --app-name <app> --catalog <catalog> --schema <schema> --kafka-connection <conn> --service-credential <cred> \
+  --lakebase-project rtm-fraud --job-id <rtm_fraud_diy_service job id>
 ```
 
-> **Note on the resource binding**: the CLI flow above creates the app but you'll still need to attach the Lakebase resource via the UI (Apps → your app → Resources → Add resource), or via `databricks apps update` with a `resources` block. The resource binding is what populates the `PG*` env vars the app expects.
+Run RTM_02 once first (it trains and registers the model the service loads). In the console, **Warm up** starts the DIY
+scoring service (RTM_03) and **Turn off** cancels it. `deploy_app.sh` builds the app and deploys it with the resolved
+command and environment, because `bundle run` can deploy an app without them.
 
-#### What the app shows
+Measured with live console traffic (20 payments/s): event → committed in Lakebase **p50 54 ms, p90 77 ms, p99 111 ms**.
 
-- Total transactions scored, decision breakdown (APPROVED / FLAGGED / BLOCKED)
-- Recent fraud scores with card-level detail
-- Fraud probability distribution
-- Sidebar toggle for **10-second auto-refresh** (default off so you can pin a moment in time when investigating)
+### Optional: Feature Views add-on
 
-#### Troubleshooting
+```bash
+databricks bundle deploy -t dev_fv -p <profile> --var ...
+databricks bundle run fraud_end_to_end -t dev_fv -p <profile> --var ...
+```
 
-- **App loads but shows "no data"** — `RTM_02` hasn't populated the tables yet. Confirm with `SELECT count(*) FROM fraud_scores;` against your Lakebase instance.
-- **Connection errors / `PGHOST is None`** — the Lakebase resource binding isn't attached. Re-add it in **Apps → your app → Resources**, then redeploy.
-- **OAuth `Unauthorized` after ~15 minutes** — the app refreshes the OAuth token every 15 min via `workspace_client.config.oauth_token()`; if you see auth errors persisting, check the app's logs (Apps → your app → Logs) for SDK or token errors.
+The `*_fv` targets add the Feature Views jobs (serverless), using the same catalog, schema, Kafka connection and payments
+topic as the DIY track. See `notebooks/fv_addon/`.
 
-### Supporting resources
+## Key variables
 
-The `notebooks/resources/` directory holds shared utilities loaded via `%run` from the main notebooks:
+| Variable | Default | Meaning |
+|---|---|---|
+| `catalog` / `schema` | `fins_industry_solutions` / `rtm_fraud_<user>` | All Unity Catalog assets |
+| `kafka_connection` / `service_credential` | `msk_kafka` | UC Kafka connection and the credential used for MSK IAM |
+| `kafka_topic` | `rtm-fraud-payments-<user>` | Payments topic (shared by all tracks) |
+| `lakebase_project` | `rtm-fraud` | Lakebase project for the DIY managed sink |
+| `spark_version` / `node_type_id` / `num_workers` | `19.x-scala2.13` / `i3.xlarge` / `6` | DIY classic cluster |
 
-- **`00_config`** — cluster validation, Kafka credentials, per-user topic naming
-- **`00_datagenerator`** — Kafka producer for synthetic transactions
-- **`00_reference_data`** — merchant and card profile reference tables
-- **`00_lakebase_writer`** — `LakebaseFeatureWriter` class used by `RTM_02` to upsert features into Lakebase via `foreach`
+## Preview features
 
-### Cleanup
+- **Lakebase streaming sink** (`format("postgresql")`): Public Preview. RealTime and ProcessingTime triggers run on
+  classic compute only, and the sink is not supported inside Lakeflow pipelines. That is why the serverless variant
+  writes to Kafka.
+- Feature Views streams and SawtoothWindow (add-on only): Preview.
 
-When you're done, tear down everything:
+## Cleanup
 
 ```bash
 bash scripts/cleanup.sh
 ```
 
-This removes the Kafka topics, the Lakebase tables, MLflow experiments, and checkpoint directories. Delete the cluster from the Compute UI separately if you no longer need it.
-
----
-
-## Advanced: Asset Bundle deployment
-
-Once you've run the notebooks manually and understand the flow, the Databricks Asset Bundle in this repo provides a one-command deploy + run for repeatable demos and CI.
-
-```bash
-git clone https://github.com/databricks-industry-solutions/rtm-fraud-detection.git
-cd rtm-fraud-detection
-databricks bundle deploy
-databricks bundle run rtm_fraud_detection_workflow
-```
-
-The bundle creates a job cluster matching the configuration above, runs `00_Introduction`, `RTM_00_Quick_Start`, `RTM_01_Introduction_fraud_detection`, and `RTM_02_Advanced_fraud_detection_ml` in sequence, and tears the cluster down when the run completes.
-
-> **Caveat**: the bundle path runs all four notebooks back-to-back as a job. Streaming queries are continuous, so each task will run until you stop it (or the cluster auto-terminates). For *exploration*, the manual path is friendlier — you can leave each query running and inspect its progress before moving on. For *demos*, the bundle path is cleaner.
-
----
+This removes the bundle's jobs and pipeline. Delete the Lakebase project, the Kafka topics and, if you used the add-on,
+its endpoints and online store when you no longer need them.
 
 ## Cost considerations
 
-Cost depends on:
-- Cluster compute (6 × `i3.xlarge` Dedicated, no autoscaling)
-- Kafka cluster (AWS MSK or Confluent Cloud) — only for Steps 2 and 3
-- Lakebase instance — only for Step 3 / the dashboard
-- Databricks App serving hours — only if you deploy the dashboard
-
-The Quick Start notebook (`RTM_00`) has no external dependencies and minimal cost — start there.
+- Classic RTM cluster for the DIY jobs (fixed size, on demand). Stop the service job when idle.
+- Lakebase Autoscaling project (scales to zero).
+- Kafka cluster.
+- Optional: the serverless pipeline, the Feature Views add-on (serverless pipelines, endpoints, online store) and the
+  Databricks App.
 
 ## References
 
-- [Introducing Real-Time Mode for Apache Spark Structured Streaming](https://www.databricks.com/blog/introducing-real-time-mode-apache-sparktm-structured-streaming)
-- [Real-Time Mode documentation](https://docs.databricks.com/aws/en/structured-streaming/real-time.html)
-- [Real-Time Mode examples](https://docs.databricks.com/aws/en/structured-streaming/real-time-examples)
-- [Stateful applications with `transformWithState`](https://docs.databricks.com/aws/en/stateful-applications/)
-- [Lakebase documentation](https://docs.databricks.com/en/database/lakebase.html)
-- [MLflow Model Registry](https://mlflow.org/docs/latest/model-registry.html)
+- [Real-Time Mode](https://docs.databricks.com/aws/en/structured-streaming/real-time.html) ·
+  [reference](https://docs.databricks.com/aws/en/structured-streaming/real-time/reference) ·
+  [in Lakeflow pipelines](https://docs.databricks.com/aws/en/ldp/real-time)
+- [transformWithState](https://docs.databricks.com/aws/en/stateful-applications/)
+- [Lakebase streaming sink](https://docs.databricks.com/aws/en/structured-streaming/lakebase)
+- [Feature Store streams](https://docs.databricks.com/aws/en/machine-learning/feature-store/streams)
 
 ## Authors
 
-- **Sixuan He** ([sixuan.he@databricks.com](mailto:sixuan.he@databricks.com)) 
+- **Sixuan He** ([sixuan.he@databricks.com](mailto:sixuan.he@databricks.com))
 - **Navneeth Nair** ([navneeth.nair@databricks.com](mailto:navneeth.nair@databricks.com))
+- Feature Views add-on and fraud console adapted from work by **Tian Tan** ([tian.tan@databricks.com](mailto:tian.tan@databricks.com))
 
 ## Contributing
 
@@ -265,22 +223,23 @@ Please review [SECURITY.md](SECURITY.md).
 
 &copy; 2026 Databricks, Inc. All rights reserved.
 
-The source in this project is provided subject to the [Databricks License](https://databricks.com/db-license-source). Third-party libraries are subject to the licenses below.
+The source in this project is provided subject to the [Databricks License](https://databricks.com/db-license-source).
+Third-party libraries are subject to the licenses below.
 
 | Package | License | Copyright |
 |---------|---------|-----------|
-| kafka-python | Apache 2.0 | Dana Powers, David Arthur, Thomas Siber |
-| streamlit | Apache 2.0 | Snowflake Inc. |
+| confluent-kafka | Apache 2.0 | Confluent Inc. |
+| aws-msk-iam-sasl-signer-python | Apache 2.0 | Amazon.com, Inc. |
 | psycopg | LGPL 3.0 | Daniele Varrazzo |
 | pandas | BSD 3-Clause | AQR Capital Management |
+| scikit-learn | BSD 3-Clause | The scikit-learn developers |
 | databricks-sdk | Apache 2.0 | Databricks, Inc. |
+
+The fraud console's Node dependencies are listed in `apps/fraud-console/package.json`. Run a license check before
+publishing.
 
 ## Support
 
 1. Check the [Databricks documentation](https://docs.databricks.com)
 2. Open an issue in this repository
 3. Contact Databricks support if you're a customer
-
----
-
-**Ready to detect fraud in real time?** Create the cluster from Step 1 above, attach `RTM_00_Quick_Start`, and run it — you'll see sub-300ms streaming in under 5 minutes.

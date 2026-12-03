@@ -1,0 +1,52 @@
+# Fraud console (Databricks App: AppKit, React + Express). Deployed only with the console targets:
+#   *_console : DIY core + console in DIY mode (decisions read from the DIY Lakebase; Warm up / Turn off run the
+#               DIY scoring service job)
+#   *_fv      : defined in fv_addon.yml (console with FV_ENABLED=true, adds the DIY vs Feature Views tab)
+# Build the app first (apps/fraud-console: npm install --include=dev && npm run build:server && npm run build:client).
+# After the first deploy, grant the app's service principal access (scripts/grant_app_access.py).
+variables:
+  warehouse_id:
+    description: SQL warehouse the console uses to load customers for its payment generator (console targets only).
+    default: ""
+
+  app_name:
+    description: Fraud console Databricks App name (<= 30 chars, lowercase, digits, hyphens).
+    default: rtm-fraud-${workspace.current_user.domain_friendly_name}
+targets:
+  dev_console:
+    mode: development
+    resources:
+      apps:
+        fraud_console: &diy_app
+          name: ${var.app_name}
+          description: Real-time payment fraud console (DIY Real-Time Mode)
+          source_code_path: ../apps/fraud-console
+          config:
+            command: [npm, run, start]
+            env:
+            - {name: FV_ENABLED, value: "false"}
+            - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
+            - {name: CATALOG, value: "${var.catalog}"}
+            - {name: SCHEMA, value: "${var.schema}"}
+            - {name: KAFKA_CONNECTION, value: "${var.kafka_connection}"}
+            - {name: KAFKA_CREDENTIAL, value: "${var.service_credential}"}
+            - {name: KAFKA_TOPIC, value: "${var.kafka_topic}"}
+            - {name: DIY_LAKEBASE_ENDPOINT, value: "projects/${var.lakebase_project}/branches/production/endpoints/primary"}
+            - {name: DIY_DATABASE, value: databricks_postgres}
+            - {name: DIY_PG_SCHEMA, value: rtm_diy}
+            - {name: DIY_JOB_ID, value: "${resources.jobs.rtm_fraud_diy_service.id}"}
+            - {name: FILES_PATH, value: "${workspace.file_path}"}
+            - {name: AUTO_OFF_IDLE_MIN, value: "20"}
+          user_api_scopes: [sql]
+          resources:
+          - name: sql-warehouse
+            sql_warehouse: {id: "${var.warehouse_id}", permission: CAN_USE}
+
+  prod_console:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables: {app_name: rtm-fraud-console}
+    resources:
+      apps:
+        fraud_console: *diy_app

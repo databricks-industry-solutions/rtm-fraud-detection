@@ -1,62 +1,43 @@
 # Databricks notebook source
-# DBTITLE 1,Shared Reference Data (Merchant + Card Profiles)
-from pyspark.sql.types import *
-import pyspark.sql.functions as F
-
-# --- Merchant Reference Table ---
-# Each merchant has a risk_tier: gift card sellers and foreign electronics
-# stores are flagged as higher risk than grocery stores.
-merchant_data = spark.createDataFrame([
-    ("merch_0001", "TechMart Online",    "ELECTRONICS", "HIGH",      "US"),
-    ("merch_0002", "GroceryHub",         "GROCERY",     "LOW",       "US"),
-    ("merch_0003", "FuelStop Gas",       "GAS",         "LOW",       "US"),
-    ("merch_0004", "DineOut Restaurant", "DINING",      "MEDIUM",    "US"),
-    ("merch_0005", "LuxuryJewels",       "JEWELRY",     "HIGH",      "US"),
-    ("merch_0006", "QuickGifts Online",  "GIFT_CARDS",  "VERY_HIGH", "RO"),
-    ("merch_0007", "GlobalElectronics",  "ELECTRONICS", "HIGH",      "CN"),
-    ("merch_0008", "CoffeeShop",         "DINING",      "LOW",       "US"),
-    ("merch_0009", "OnlinePharmacy",     "HEALTHCARE",  "MEDIUM",    "US"),
-    ("merch_0010", "TravelBooking",      "TRAVEL",      "MEDIUM",    "US"),
-], ["merchant_id", "merchant_name", "merchant_category", "risk_tier", "merchant_country"])
-
-merchant_data.createOrReplaceTempView("merchants")
-spark.catalog.cacheTable("merchants")
-
-# --- Card Profile Reference Table ---
-# Each card has a spending profile: home country, average transaction amount,
-# 30-day max, and typical merchant categories.
-_card_profile_schema = StructType([
-    StructField("card_id", StringType()),
-    StructField("home_country", StringType()),
-    StructField("avg_txn_amount", DoubleType()),
-    StructField("max_txn_30d", DoubleType()),
-    StructField("risk_segment", StringType()),
-    StructField("typical_categories", ArrayType(StringType())),
-])
-
-card_profile_data = spark.createDataFrame([
-    ("card_0001", "US", 65.0,  320.0, "LOW",    ["GROCERY", "GAS", "DINING"]),
-    ("card_0002", "US", 120.0, 450.0, "LOW",    ["ELECTRONICS", "GROCERY", "DINING"]),
-    ("card_0003", "US", 45.0,  200.0, "LOW",    ["GROCERY", "GAS"]),
-    ("card_0004", "GB", 85.0,  380.0, "MEDIUM", ["TRAVEL", "DINING", "ELECTRONICS"]),
-    ("card_0005", "US", 50.0,  250.0, "LOW",    ["GROCERY", "GAS", "DINING"]),
-], _card_profile_schema)
-
-card_profile_data.createOrReplaceTempView("card_profiles")
-spark.catalog.cacheTable("card_profiles")
-
-# --- Risk tier numeric mapping (for ML features) ---
-RISK_TIER_MAP = {"LOW": 0, "MEDIUM": 20, "HIGH": 50, "VERY_HIGH": 80}
+# MAGIC %md
+# MAGIC # Reference data (`%run ./resources/00_reference_data`, after `00_config`)
+# MAGIC
+# MAGIC `customers` is the reference table used to enrich every payment: home country, segment and tenure.
+# MAGIC Its DDL and deterministic generation match the Feature Views add-on (`fv_addon/.../01_generate_data`).
+# MAGIC That keeps customer IDs (`cust_<n>`) and attributes identical whether the DIY track runs alone or next to
+# MAGIC the add-on. If the add-on already created the table, it is reused as is.
 
 # COMMAND ----------
 
-# DBTITLE 1,Verify reference data
-print(f"""
-Reference Data Loaded
-=====================
-  Merchants:     {merchant_data.count()} rows (cached as 'merchants' temp view)
-  Card Profiles: {card_profile_data.count()} rows (cached as 'card_profiles' temp view)
+N_CUSTOMERS = 100_000  # country lists (HOME, TRAVEL, FAMILY, ONLINE_ABROAD, HIGH_RISK) come from rtm_fraud_core
 
-Merchant columns:     {merchant_data.columns}
-Card Profile columns: {card_profile_data.columns}
-""")
+
+def _u(salt: str, key: str = "CAST(id AS STRING)") -> str:
+    """Deterministic uniform in [0, 1) (same hashing as the add-on's data generator)."""
+    return f"CAST(pmod(xxhash64({key}, '{salt}'), 1000000000) / 1000000000.0 AS DOUBLE)"
+
+
+CUSTOMERS = f"`{catalog}`.`{schema}`.customers"
+spark.sql(f"""CREATE TABLE IF NOT EXISTS {CUSTOMERS} (customer_id STRING, home_country STRING, segment STRING,
+              tenure_months INT, created_at TIMESTAMP) TBLPROPERTIES (delta.enableChangeDataFeed = true)""")
+
+if spark.table(CUSTOMERS).limit(1).count() == 0:
+    home_case = (f"CASE WHEN {_u('c_home')} < .70 THEN 'US' WHEN {_u('c_home')} < .78 THEN 'GB' "
+                 f"WHEN {_u('c_home')} < .85 THEN 'CA' WHEN {_u('c_home')} < .90 THEN 'MX' "
+                 f"WHEN {_u('c_home')} < .94 THEN 'DE' WHEN {_u('c_home')} < .97 THEN 'FR' ELSE 'IN' END")
+    spark.sql(f"""
+    INSERT INTO {CUSTOMERS}
+    SELECT concat('cust_', id) AS customer_id,
+           {home_case} AS home_country,
+           CASE WHEN {_u('c_seg')} < .70 THEN 'retail' WHEN {_u('c_seg')} < .82 THEN 'premier'
+                WHEN {_u('c_seg')} < .92 THEN 'small_business' ELSE 'student' END AS segment,
+           CAST(1 + {_u('c_ten')} * 239 AS INT) AS tenure_months,
+           current_timestamp() - make_interval(0, CAST(1 + {_u('c_ten')} * 239 AS INT)) AS created_at
+    FROM range(0, {N_CUSTOMERS}) AS t(id)
+    """)
+    print(f"Created {CUSTOMERS} ({N_CUSTOMERS:,} customers).")
+else:
+    print(f"Reusing existing {CUSTOMERS} ({spark.table(CUSTOMERS).count():,} customers).")
+
+# Broadcast-sized lookup for stream-static joins. Real-Time Mode supports only broadcast stream-static joins.
+customers_ref = F.broadcast(spark.table(CUSTOMERS).select("customer_id", "home_country", "segment", "tenure_months"))
