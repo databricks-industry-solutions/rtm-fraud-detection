@@ -74,9 +74,9 @@ bash scripts/cleanup.sh diy -t dev -p <profile>             # or: feature_views
 
 ## Authors
 
-- **Sixuan He** ([sixuan.he@databricks.com](mailto:sixuan.he@databricks.com)): DIY track
-- **Navneeth Nair** ([navneeth.nair@databricks.com](mailto:navneeth.nair@databricks.com)): DIY track
-- **Tian Tan** ([tian.tan@databricks.com](mailto:tian.tan@databricks.com)): Feature Views track and fraud console
+- **Sixuan He** ([sixuan.he@databricks.com](mailto:sixuan.he@databricks.com))
+- **Tian Tan** ([tian.tan@databricks.com](mailto:tian.tan@databricks.com))
+- **Navneeth Nair** ([navneeth.nair@databricks.com](mailto:navneeth.nair@databricks.com))
 
 ## Contributing
 
