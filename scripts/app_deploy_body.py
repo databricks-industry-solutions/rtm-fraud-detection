@@ -7,9 +7,13 @@ Usage: python3 scripts/app_deploy_body.py <summary.json> <body.json>
 import json
 import re
 import sys
+from pathlib import Path
 
-summary = json.load(open(sys.argv[1]))
-app = summary["resources"]["apps"]["fraud_console"]
+summary = json.loads(Path(sys.argv[1]).read_text())
+apps = summary["resources"].get("apps", {})
+if len(apps) != 1:
+    sys.exit(f"expected exactly one app in the bundle, found: {list(apps)}")
+app = next(iter(apps.values()))
 jobs = summary["resources"].get("jobs", {})
 ref = re.compile(r"\$\{resources\.jobs\.([A-Za-z0-9_]+)\.id\}")
 
@@ -24,5 +28,5 @@ if unresolved:
     sys.exit("unresolved references in app env: " + ", ".join(unresolved))
 body = {"source_code_path": app["source_code_path"], "mode": "SNAPSHOT",
         "command": app["config"]["command"], "env_vars": env}
-json.dump(body, open(sys.argv[2], "w"))
+Path(sys.argv[2]).write_text(json.dumps(body))
 print(app["name"])

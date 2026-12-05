@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rtm-fraud-detection/payment_event",
+  "title": "Payment event (Kafka value), shared by the DIY and Feature Views tracks",
+  "description": "Every payment produced to the payments topic. Kafka key = customer_id (UTF-8). Both tracks' generators (notebooks and apps) must emit exactly these fields; tests in each track check it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "txn_id",
+    "customer_id",
+    "account_id",
+    "event_time",
+    "amount",
+    "payment_type",
+    "merchant_category",
+    "origin_country",
+    "dest_country"
+  ],
+  "properties": {
+    "txn_id": {
+      "type": "string",
+      "description": "unique per payment; dedup key"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "cust_<n>; also the Kafka key"
+    },
+    "account_id": {
+      "type": "string"
+    },
+    "event_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 UTC with milliseconds, e.g. 2026-12-02T18:04:05.123Z, stamped when the payment is sent"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "payment_type": {
+      "type": "string",
+      "enum": [
+        "card_present",
+        "ecommerce",
+        "p2p_transfer",
+        "wire",
+        "ach"
+      ]
+    },
+    "merchant_category": {
+      "type": "string"
+    },
+    "origin_country": {
+      "type": "string",
+      "description": "ISO 3166-1 alpha-2"
+    },
+    "dest_country": {
+      "type": "string",
+      "description": "ISO 3166-1 alpha-2"
+    }
+  },
+  "x-conventions": {
+    "non_payment_records": {
+      "description": "Records on the topic that are not payments (freshness probes, keep-warm events, benchmark markers). A record is non-payment if ANY rule matches; consumers that score payments must drop them.",
+      "customer_id_prefixes": [
+        "probe",
+        "warm_"
+      ],
+      "merchant_category": [
+        "probe",
+        "marker"
+      ]
+    },
+    "fraud_scenarios": {
+      "description": "Scenario names used by generators and label tables (never sent on the topic).",
+      "fraud": [
+        "card_testing",
+        "account_takeover",
+        "amount_spike"
+      ],
+      "legit_look_alike": [
+        "legit_burst",
+        "legit_large_wire",
+        "travel",
+        "cross_border_online",
+        "remittance"
+      ]
+    }
+  }
+}

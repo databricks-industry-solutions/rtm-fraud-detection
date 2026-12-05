@@ -1,0 +1,123 @@
+# Part 2: Kafka Stream -> Real-Time Mode streaming features + CustomUDF -> real-time scorer + Feature Serving.
+# Order matters: topic -> Stream + RTM pipelines RUNNING -> history backfill -> Sawtooth -> train -> serve -> live.
+resources:
+  jobs:
+    fraud_part2_realtime:
+      name: "[RTM Fraud · Feature Views] Part 2 · Real-Time Streaming Fraud Features"
+      tags:
+        project: rtm-fraud
+        track: feature-views
+      max_concurrent_runs: 1
+      parameters:
+      - name: catalog
+        default: ${var.catalog}
+      - name: schema
+        default: ${var.schema}
+      - name: kafka_connection
+        default: ${var.kafka_connection}
+      - name: service_credential
+        default: ${var.service_credential}
+      - name: topic
+        default: ${var.kafka_topic}
+      - name: query_sp_scope
+        default: ${var.query_sp_scope}
+      - name: app_name
+        default: ${var.app_name}
+      environments:
+      - environment_key: serverless
+        spec:
+          environment_version: '6'
+      tasks:
+      - task_key: kafka_topic
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/07_kafka_topic_and_producer.py
+          base_parameters:
+            mode: topic
+      - task_key: streaming_feature_views
+        depends_on:
+        - task_key: kafka_topic
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/08_streaming_feature_views.py
+          base_parameters:
+            online_store_name: ${var.online_store_name}
+            stage: stream
+      - task_key: udf_features
+        depends_on:
+        - task_key: streaming_feature_views
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/08b_udf_features.py
+      - task_key: replay_history
+        depends_on:
+        - task_key: streaming_feature_views
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/07_kafka_topic_and_producer.py
+          base_parameters:
+            mode: replay
+      - task_key: sawtooth_features
+        depends_on:
+        - task_key: replay_history
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/08_streaming_feature_views.py
+          base_parameters:
+            online_store_name: ${var.online_store_name}
+            stage: sawtooth
+      - task_key: train_realtime_scorer
+        depends_on:
+        - task_key: sawtooth_features
+        - task_key: udf_features
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/04_train_scorer.py
+          base_parameters:
+            model_name: fraud_scorer_realtime
+            include_streaming: 'true'
+      - task_key: validate_promote_realtime
+        depends_on:
+        - task_key: train_realtime_scorer
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/05_validate_promote.py
+          base_parameters:
+            model_name: fraud_scorer_realtime
+      - task_key: realtime_serving
+        depends_on:
+        - task_key: validate_promote_realtime
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/09_realtime_serving.py
+          base_parameters:
+            model_name: fraud_scorer_realtime
+            scorer_endpoint: ${var.scorer_realtime_endpoint}
+      - task_key: feature_serving_endpoint
+        depends_on:
+        - task_key: realtime_serving
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/10_feature_serving_endpoint.py
+          base_parameters:
+            feature_endpoint: ${var.feature_serving_endpoint}
+      - task_key: live_payments
+        depends_on:
+        - task_key: feature_serving_endpoint
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part2_realtime/07_kafka_topic_and_producer.py
+          base_parameters:
+            mode: bounded
+            num_events: '20000'
+      - task_key: latency_and_freshness
+        depends_on:
+        - task_key: live_payments
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/benchmark/feature_serving_and_freshness_benchmark.py
+          base_parameters:
+            scorer_endpoint: ${var.scorer_realtime_endpoint}
+            feature_endpoint: ${var.feature_serving_endpoint}
+            run_freshness: 'true'
+            results_table: part2_latency_results

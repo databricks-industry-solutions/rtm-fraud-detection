@@ -1,0 +1,25 @@
+# VARIANT: the DIY rules track as a continuous serverless Lakeflow pipeline in Real-Time Mode (no clusters).
+# Writes decisions to Kafka (<kafka_topic>-decisions). The managed Lakebase sink is not supported in pipelines.
+# Start:  databricks bundle run rtm_fraud_serverless -t dev -p <profile>
+# Needs `customers` in ${var.catalog}.${var.schema} (created by 01_rules_kafka / 02_ml_lakebase, or the Feature Views track).
+resources:
+  pipelines:
+    rtm_fraud_serverless:
+      name: "[RTM Fraud · DIY] Rules: serverless Real-Time Mode pipeline (${bundle.target})"
+      catalog: ${var.catalog}
+      schema: ${var.schema}
+      serverless: true
+      continuous: true
+      channel: CURRENT
+      root_path: ../notebooks
+      libraries:
+        - file:
+            path: ../pipelines/serverless_rtm.py
+      configuration:
+        spark.databricks.streaming.realTimeMode.enabled: "true"
+        rtm_fraud.catalog: ${var.catalog}
+        rtm_fraud.schema: ${var.schema}
+        rtm_fraud.kafka_connection: ${var.kafka_connection}
+        rtm_fraud.service_credential: ${var.service_credential}
+        rtm_fraud.kafka_topic: ${var.kafka_topic}
+      tags: { project: rtm-fraud }

@@ -3,10 +3,17 @@ import math
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notebooks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "diy" / "notebooks"))
 
-from resources.rtm_fraud_core import (  # noqa: E402
-    DECLINE_AT, MODEL_FEATURES, STEP_UP_AT, amount_z, model_features, rule_decision, rule_points, rtm_latency,
+from resources.rtm_fraud_core import (
+    DECLINE_AT,
+    MODEL_FEATURES,
+    STEP_UP_AT,
+    amount_z,
+    model_features,
+    rtm_latency,
+    rule_decision,
+    rule_points,
 )
 
 

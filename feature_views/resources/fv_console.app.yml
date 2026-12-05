@@ -1,0 +1,32 @@
+# Feature Views fraud console (Databricks App, feature_views/app). Scores every payment on the route-optimized
+# scorer before producing it; Warm up / Turn off start and stop the Feature Views streaming pipelines.
+# Build first, or use ../scripts/deploy_app.sh feature_views ...  Then rerun Part 2's kafka_topic and
+# sawtooth_features tasks so the app's service principal gets its grants (see README).
+resources:
+  apps:
+    fv_console:
+      name: ${var.app_name}
+      description: 'RTM fraud console (Feature Views): route-optimized scorer on Feature Views features'
+      source_code_path: ../app
+      config:
+        command: [npm, run, start]
+        env:
+        - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
+        - {name: CATALOG, value: "${var.catalog}"}
+        - {name: SCHEMA, value: "${var.schema}"}
+        - {name: KAFKA_CONNECTION, value: "${var.kafka_connection}"}
+        - {name: KAFKA_CREDENTIAL, value: "${var.service_credential}"}
+        - {name: KAFKA_TOPIC, value: "${var.kafka_topic}"}
+        - {name: FILES_PATH, value: "${workspace.file_path}"}
+        - {name: AUTO_OFF_IDLE_MIN, value: "20"}
+        - {name: SCORER_ENDPOINT, value: "${var.scorer_realtime_endpoint}"}
+        - {name: FEATURE_ENDPOINT, value: "${var.feature_serving_endpoint}"}
+        - {name: LAKEBASE_ENDPOINT, value: "projects/${var.online_store_name}/branches/production/endpoints/primary"}
+      user_api_scopes: [sql, serving.serving-endpoints]
+      resources:
+      - name: sql-warehouse
+        sql_warehouse: {id: "${var.warehouse_id}", permission: CAN_USE}
+      - name: scorer-endpoint
+        serving_endpoint: {name: "${var.scorer_realtime_endpoint}", permission: CAN_QUERY}
+      - name: feature-endpoint
+        serving_endpoint: {name: "${var.feature_serving_endpoint}", permission: CAN_QUERY}

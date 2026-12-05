@@ -62,11 +62,12 @@ def main() -> None:
 
     branch = f"projects/{args.lakebase_project}/branches/production"
     try:
-        w.api_client.do("POST", f"/api/2.0/postgres/{branch}/roles", query={"role_id": "app-rtm-fraud-console"},
+        role_id = f"app-{args.app_name}"[:63]  # unique per app: both consoles can share one Lakebase project
+        w.api_client.do("POST", f"/api/2.0/postgres/{branch}/roles", query={"role_id": role_id},
                         body={"spec": {"identity_type": "SERVICE_PRINCIPAL", "postgres_role": sp,
                                        "auth_method": "LAKEBASE_OAUTH_V1"}})
         print(f"  Postgres role {sp} created in {branch}")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         if "exist" not in str(e).lower():
             raise
         print(f"  Postgres role {sp} already exists in {branch}")

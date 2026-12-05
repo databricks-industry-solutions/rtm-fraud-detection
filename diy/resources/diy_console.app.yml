@@ -1,0 +1,30 @@
+# DIY fraud console (Databricks App, diy/app): decisions scored in-stream by the DIY Real-Time Mode job, read back
+# from Lakebase with their reasons. Warm up / Turn off start and stop the DIY scoring service job.
+# Build first (cd app && npm install --include=dev && npm run build:server && npm run build:client), or use
+# ../scripts/deploy_app.sh diy ...  After the first deploy, grant the app's service principal access
+# (../scripts/grant_app_access.py).
+resources:
+  apps:
+    diy_console:
+      name: ${var.app_name}
+      description: "RTM fraud console (DIY): Spark Real-Time Mode decisions in Lakebase"
+      source_code_path: ../app
+      config:
+        command: [npm, run, start]
+        env:
+          - { name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse }
+          - { name: CATALOG, value: "${var.catalog}" }
+          - { name: SCHEMA, value: "${var.schema}" }
+          - { name: KAFKA_CONNECTION, value: "${var.kafka_connection}" }
+          - { name: KAFKA_CREDENTIAL, value: "${var.service_credential}" }
+          - { name: KAFKA_TOPIC, value: "${var.kafka_topic}" }
+          - { name: DIY_LAKEBASE_ENDPOINT, value: "projects/${var.lakebase_project}/branches/production/endpoints/primary" }
+          - { name: DIY_DATABASE, value: databricks_postgres }
+          - { name: DIY_PG_SCHEMA, value: rtm_diy }
+          - { name: DIY_JOB_ID, value: "${resources.jobs.rtm_fraud_diy_service.id}" }
+          - { name: FILES_PATH, value: "${workspace.file_path}" }
+          - { name: AUTO_OFF_IDLE_MIN, value: "20" }
+      user_api_scopes: [sql]
+      resources:
+        - name: sql-warehouse
+          sql_warehouse: { id: "${var.warehouse_id}", permission: CAN_USE }

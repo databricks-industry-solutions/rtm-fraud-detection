@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# Deploy the fraud console app with the command and environment from the bundle resource.
+# Build and deploy a track's console app with the command and environment from its bundle resource.
 #
-# `databricks bundle run fraud_console` can create a deployment with no command and no env vars
-# (seen with CLI 1.27), and the app then exits with "Warehouse ID not found". This script reads the
-# resolved app config from `bundle summary` and passes it to the Apps API explicitly.
+# `databricks bundle run <app>` can create a deployment with no command and no env vars (seen with CLI 1.27), and the
+# app then exits with "Warehouse ID not found". This script reads the resolved app config from `bundle summary` and
+# passes it to the Apps API explicitly.
 #
-# Usage: scripts/deploy_app.sh -t dev_console|dev_fv -p <profile> --var warehouse_id=<id> [--var ...]
+# Usage: scripts/deploy_app.sh <diy|feature_views> -t dev|prod -p <profile> --var warehouse_id=<id> [--var ...]
 set -euo pipefail
 
+TRACK="${1:?usage: deploy_app.sh <diy|feature_views> -t <target> -p <profile> [--var ...]}"; shift
 ARGS=("$@")
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO"
+BUNDLE="$REPO/$TRACK"
+[[ -f "$BUNDLE/databricks.yml" && -d "$BUNDLE/app" ]] || { echo "no bundle with an app at $BUNDLE" >&2; exit 1; }
+cd "$BUNDLE"
 
-echo "Building the app..."
-(cd apps/fraud-console && npm ci --silent --include=dev && npm run build:server && npm run build:client)
+echo "Building the $TRACK app..."
+(cd app && npm ci --silent --include=dev && npm run build:server && npm run build:client)
 
 echo "Syncing bundle files..."
 databricks bundle deploy "${ARGS[@]}"

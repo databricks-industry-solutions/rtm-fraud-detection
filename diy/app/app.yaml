@@ -1,0 +1,14 @@
+command: ['npm', 'run', 'start']
+
+# DIY · Spark Real-Time Mode fraud console. Environment variables are set once, in the bundle's App resource
+# (diy/resources/diy_console.app.yml), not here. The names this app reads:
+#   DATABRICKS_WAREHOUSE_ID              SQL warehouse for the customers query (value_from: sql-warehouse)
+#   CATALOG, SCHEMA                      the accelerator's catalog and schema
+#   KAFKA_CONNECTION, KAFKA_CREDENTIAL   Kafka through a Unity Catalog connection and its service credential
+#   KAFKA_TOPIC                          the payments topic (key = customer_id)
+#   DIY_LAKEBASE_ENDPOINT                projects/<project>/branches/production/endpoints/primary (the DIY decisions)
+#   DIY_DATABASE                         databricks_postgres (default)
+#   DIY_PG_SCHEMA                        rtm_diy (default)
+#   DIY_JOB_ID                           the DIY decision job; Warm up / Turn off start and stop its runs (optional)
+#   FILES_PATH                           workspace folder of the synced repo, for the "Open in workspace" links (optional)
+#   AUTO_OFF_IDLE_MIN                    turn the DIY job off after this many idle minutes (default 20, 0 = never)
