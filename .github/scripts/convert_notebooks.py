@@ -105,7 +105,8 @@ def convert_to_html_fragment(filepath):
 if __name__ == "__main__":
     # Process all .py files in notebooks directory
     notebook_data = {}
-    for py_file in glob.glob('notebooks/*.py'):
+    notebook_globs = ['getting_started/*.py', 'diy/notebooks/*.py', 'feature_views/notebooks/*/*.py']
+    for py_file in sorted(f for g in notebook_globs for f in glob.glob(g)):
         name, fragment = convert_to_html_fragment(py_file)
         notebook_data[name] = fragment
         print(f"Converted {py_file} to HTML fragment")

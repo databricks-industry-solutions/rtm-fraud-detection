@@ -1,0 +1,155 @@
+/* Lakeshore Bank fraud console: top bar, Fraud map, Live stream, How it works.
+   Every rule is scoped under .fc so it does not collide with AppKit / Tailwind styles. */
+
+.fc {
+  --red: #ff3621; --navy: #0b2e4f; --navy2: #14507e; --canvas: #f6f4f0; --ink: #14181f;
+  --line: rgba(11,46,79,.10); --muted: #6b7280; --green: #0f9d76; --amber: #d97706; --violet: #7c3aed;
+  --bank: #0e3b5c; --bank2: #1d6fa3; --bankAccent: #f2b134;
+  --barH: 40px;
+  min-height: 100vh;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  color: var(--ink); background: var(--canvas);
+}
+.fc * { box-sizing: border-box; }
+.fc button { font: inherit; cursor: pointer; }
+.fc code, .fc .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fc h1, .fc h2, .fc h3, .fc h4 { font-weight: 700; }
+/* AppKit sets a global p line-height; restore the mock's inherited 1.45. */
+.fc :is(p, h1, h2, h3, h4, label, small, li) { line-height: inherit; }
+
+/* Top bar */
+.fc .mockbar { position: sticky; top: 0; z-index: 50; height: var(--barH); display: flex; align-items: center; gap: 10px; padding: 0 16px; background: #111; color: #ddd; font-size: 12px; }
+.fc .mockbar b { color: #fff; }
+.fc .mockbar .tabs { display: flex; gap: 4px; margin-left: 14px; }
+.fc .mockbar .tab { border: 0; background: transparent; color: #aaa; padding: 6px 12px; border-radius: 8px; }
+.fc .mockbar .tab.on { background: #fff; color: #111; font-weight: 600; }
+.fc .mockbar .spacer { flex: 1; }
+.fc .pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600; }
+.fc .sw { width: 34px; height: 19px; border-radius: 99px; background: #374151; position: relative; border: 0; padding: 0; }
+.fc .sw:after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: left .2s; }
+.fc .sw.on { background: var(--green); } .fc .sw.on:after { left: 17px; }
+
+
+/* Buttons */
+.fc .btn { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 600; font-size: 13px; }
+.fc .btn.primary { background: var(--bankAccent); color: #1f2937; }
+.fc .btn.ghost { background: #f1f5f9; color: #1f2937; }
+.fc .btn.dark { background: var(--bank); color: #fff; }
+.fc .btn:disabled { opacity: .6; cursor: default; }
+
+/* Databricks layer (presenter overlay, toggled from the top bar; not part of the site) */
+.fc.xray .xr { outline: 2px dashed var(--red); outline-offset: 3px; }
+.fc .xr-label { display: none; }
+.fc.xray .xr-label { display: block; position: absolute; z-index: 5; top: -12px; right: 8px; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+
+
+/* ── Dashboard ───────────────────────────────────────── */
+.fc .wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
+.fc .dash-h { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.fc .dash-h h1 { margin: 0; font-size: 24px; letter-spacing: -.4px; }
+.fc .dash-h p { margin: 4px 0 0; color: var(--muted); }
+.fc .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 14px; }
+.fc .kpi { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.fc .kpi .l { font-size: 11px; color: var(--muted); font-weight: 600; }
+.fc .kpi .v { font-size: 24px; font-weight: 700; letter-spacing: -.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.fc .kpi .s { font-size: 11px; color: var(--muted); }
+.fc .kpi .v small { margin-left: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.fc .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; margin-bottom: 14px; }
+.fc .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.fc .card h3 { margin: 0 0 2px; font-size: 13.5px; } .fc .card .sub { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+.fc svg.chart { width: 100%; height: 180px; display: block; }
+.fc .chart-empty { height: 180px; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: 12.5px; background: repeating-linear-gradient(0deg, #fafbfc 0 35px, #f3f4f6 35px 36px); border-radius: 10px; }
+.fc .legend { display: flex; gap: 14px; font-size: 11px; color: var(--muted); }
+.fc .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.fc table.ft { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fc table.ft th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.fc table.ft td { padding: 7px 8px; border-bottom: 1px solid #f2f3f5; font-variant-numeric: tabular-nums; }
+.fc .wtag { font-size: 10.5px; font-weight: 700; border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.fc .new-tag { font-size: 9.5px; font-weight: 800; color: #fff; background: var(--red); border-radius: 5px; padding: 1px 5px; margin-left: 5px; }
+.fc .loadgen { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; margin-bottom: 14px; font-size: 12.5px; }
+.fc .loadgen .grow { flex: 1; }
+.fc .mix-row { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; font-size: 12px; margin: 5px 0; }
+
+/* ── Live stream ─────────────────────────────────────── */
+/* Tailwind utilities in the views, Lakeshore Bank colors from these tokens. */
+.fc .fc-live {
+  --bank-ink: var(--ink); --bank-line: var(--line); --bank-green: var(--green);
+  --bank-glow: var(--red); --bank-navy: var(--navy);
+}
+/* Undo the .fc element defaults so the Tailwind sizes in the view apply. */
+.fc .fc-live h1 { font-weight: 600; }
+.fc .fc-live p { line-height: 1.55; }
+.fc .fc-live button, .fc .fc-live select { font-size: 13px; }
+.fc .fc-live .tabular { font-variant-numeric: tabular-nums; }
+.fc .fc-live .fc-flash { animation: fc-flash 1.2s ease-out both; }
+@keyframes fc-flash { from { background: rgba(255,54,33,.16); } to { background: transparent; } }
+
+/* ── How it works ─────────────────────────────────────── */
+.fc .steps { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+.fc .steps button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; color: #374151; }
+.fc .steps button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.fc .arch { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 22px 22px 16px; }
+.fc .fsgrid { display: grid; grid-template-columns: 160px 1fr 170px; gap: 96px; align-items: stretch; position: relative; z-index: 1; }
+.fc .col-l, .fc .col-r { display: grid; grid-template-rows: 1fr 1fr; padding-top: 74px; gap: 0; }
+.fc .col-l .box, .fc .col-r .box { align-self: center; margin: 0; }
+.fc .fs { border: 1px solid #f3c2bb; border-radius: 14px; padding: 12px 18px 18px; background: rgba(255,54,33,.015); }
+.fc .fs-h { text-align: center; margin-bottom: 14px; }
+.fc .fs-h b { display: block; font-size: 14px; } .fc .fs-h span { display: block; font-size: 11.5px; color: var(--red); }
+.fc .fs-h code { font-size: 11px; color: var(--red); }
+.fc .fs-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px; margin-bottom: 56px; }
+.fc .box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fafbfc; transition: all .3s; opacity: .45; text-align: center; }
+.fc .box b { display: block; font-size: 13px; } .fc .box span { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.fc .box.hot { opacity: 1; background: #fff; border-color: var(--red); box-shadow: 0 0 0 4px rgba(255,54,33,.10); }
+.fc .box.wide { padding: 18px; }
+.fc .box.src, .fc .box.dst { background: #f4f2ee; }
+.fc .box.src.hot, .fc .box.dst.hot { background: #fff; }
+.fc .fs-legend { margin-top: 12px; }
+.fc .flow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+.fc .flow .edge { fill: none; stroke-width: 1.6; }
+.fc .flow .edge.stream { stroke: var(--red); } .fc .flow .edge.batch { stroke: #334155; }
+.fc .flow .edge.dashed { stroke-dasharray: 5 4; }
+.fc .flow .dot { stroke: #fff; stroke-width: 1.5; } .fc .flow .dot.stream { fill: var(--red); } .fc .flow .dot.batch { fill: #334155; }
+.fc .flow text { font-size: 10.5px; font-family: ui-monospace, monospace; fill: #334155; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+.fc .box { cursor: pointer; }
+.fc .box:hover { opacity: 1; }
+.fc .box.sel { border-width: 2px; border-color: var(--red); }
+/* The code card keeps one size on every step and tab: one tab row, one file line, a fixed-height code box
+   (sized for the longest excerpt), and long lines wrap inside the box instead of widening the card. */
+.fc .code-tabs { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; margin: 6px 0 8px; }
+.fc .code-tabs button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 9px; font-size: 11.5px; color: #374151; white-space: nowrap; }
+.fc .code-tabs button.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+.fc .code-file { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; font-family: ui-monospace, monospace; white-space: nowrap; }
+.fc .code-file span { overflow: hidden; text-overflow: ellipsis; }
+.fc .code-file a { flex: none; color: var(--red); font-family: inherit; }
+.fc .explain { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 14px; margin-top: 14px; }
+.fc .explain pre.code { height: 400px; white-space: pre-wrap; overflow-wrap: break-word; }
+.fc pre.code .ln { display: block; padding-left: calc(var(--i) + 4ch); text-indent: -4ch; }
+.fc .explain .card p { margin: 6px 0 0; color: #374151; font-size: 13px; }
+.fc pre.code { background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 12px 14px; font-size: 11.5px; line-height: 1.55; overflow: auto; margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fc pre.code .k { color: #93c5fd; } .fc pre.code .s { color: #fca5a5; } .fc pre.code .c { color: #64748b; }
+
+.fc .fs-bottom { margin-top: 44px; align-items: start; }
+.fc .fs-bottom .box { margin: 0; }
+.fc .fs-bottom-mid { display: flex; justify-content: flex-end; }
+.fc .fs-bottom-mid .box { width: 62%; }
+.fc pre.code.missing { color: #fca5a5; }
+
+/* ── Fraud map ───────────────────────────────────────── */
+.fc .fc-arc { stroke-dasharray: 1; stroke-dashoffset: 1; animation: fc-draw .9s ease-out forwards, fc-arc-fade 3.5s linear forwards; }
+@keyframes fc-draw { to { stroke-dashoffset: 0; } }
+@keyframes fc-arc-fade { 0%, 55% { opacity: .95; } 100% { opacity: 0; } }
+.fc .fc-ring { transform-box: fill-box; transform-origin: center; animation: fc-ring 1.8s ease-out forwards; }
+@keyframes fc-ring { from { transform: scale(.35); opacity: .95; } to { transform: scale(2.1); opacity: 0; } }
+.fc .fc-tag { pointer-events: none; }
+
+/* How it works: lanes of boxes, one track per lane (Feature Views, offline), and the shared Kafka bar. */
+.fc .hrow { display: grid; column-gap: 26px; position: relative; z-index: 1; margin-bottom: 58px; }
+.fc .lane-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.fc .lane-block.fv .lane-h { color: var(--red); }
+.fc .box.fv { border-color: #f3c2bb; background: rgba(255,54,33,.015); }
+.fc .box.offline { border-style: dashed; }
+.fc .box.bus { background: #f4f2ee; padding: 14px 16px; }
+.fc .box.bus b { font-size: 13.5px; }
+.fc .box.bus span { font-family: ui-monospace, monospace; }
+.fc .box.hot.bus, .fc .box.hot.fv { box-shadow: 0 0 0 4px rgba(255,54,33,.10); }
+.fc .btn.mt-3 { margin-top: 12px; }

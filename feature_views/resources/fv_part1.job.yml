@@ -1,0 +1,87 @@
+# Part 1: batch Feature Views -> point-in-time training -> gated promotion -> route-optimized scorer (serverless).
+resources:
+  jobs:
+    fraud_part1_feature_views:
+      name: "[RTM Fraud · Feature Views] Part 1 · Batch Feature Views and Fraud Scorer"
+      tags:
+        project: rtm-fraud
+        track: feature-views
+      max_concurrent_runs: 1
+      parameters:
+      - name: catalog
+        default: ${var.catalog}
+      - name: schema
+        default: ${var.schema}
+      - name: overwrite
+        default: 'false'
+      environments:
+      - environment_key: serverless
+        spec:
+          environment_version: '6'
+      tasks:
+      - task_key: setup
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/00_setup.py
+          base_parameters:
+            online_store_name: ${var.online_store_name}
+      - task_key: generate_data
+        depends_on:
+        - task_key: setup
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/01_generate_data.py
+      - task_key: define_feature_views
+        depends_on:
+        - task_key: generate_data
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/02_define_feature_views.py
+      - task_key: materialize
+        depends_on:
+        - task_key: define_feature_views
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/03_materialize_features.py
+          base_parameters:
+            online_store_name: ${var.online_store_name}
+      - task_key: train_scorer
+        depends_on:
+        - task_key: materialize
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/04_train_scorer.py
+          base_parameters:
+            model_name: fraud_scorer
+            include_streaming: 'false'
+      - task_key: validate_promote
+        depends_on:
+        - task_key: train_scorer
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/05_validate_promote.py
+          base_parameters:
+            model_name: fraud_scorer
+      - task_key: deploy_endpoints
+        depends_on:
+        - task_key: validate_promote
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/part1_batch/06_deploy_endpoints.py
+          base_parameters:
+            model_name: fraud_scorer
+            model_endpoint: ${var.scorer_online_endpoint}
+            feature_spec_name: fraud_scorer_features
+            query_sp_scope: ${var.query_sp_scope}
+            include_streaming: 'false'
+      - task_key: latency_benchmark
+        depends_on:
+        - task_key: deploy_endpoints
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/benchmark/feature_serving_and_freshness_benchmark.py
+          base_parameters:
+            scorer_endpoint: ${var.scorer_online_endpoint}
+            query_sp_scope: ${var.query_sp_scope}
+            run_freshness: 'false'
+            results_table: part1_latency_results

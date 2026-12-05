@@ -1,0 +1,18 @@
+# End-to-end: Part 1 then Part 2 (run_job_task), so each part stays runnable on its own.
+resources:
+  jobs:
+    fraud_end_to_end:
+      name: "[RTM Fraud · Feature Views] End-to-End · Batch + Real-Time Fraud Scoring"
+      tags:
+        project: rtm-fraud
+        track: feature-views
+      max_concurrent_runs: 1
+      tasks:
+      - task_key: part1_feature_views
+        run_job_task:
+          job_id: ${resources.jobs.fraud_part1_feature_views.id}
+      - task_key: part2_realtime
+        depends_on:
+        - task_key: part1_feature_views
+        run_job_task:
+          job_id: ${resources.jobs.fraud_part2_realtime.id}

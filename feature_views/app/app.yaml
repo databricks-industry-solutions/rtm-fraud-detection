@@ -1,0 +1,19 @@
+command: ['npm', 'run', 'start']
+
+# Environment variables and resource bindings are defined once in the Feature Views bundle:
+# feature_views/resources/fv_console.app.yml (deployed with scripts/deploy_app.sh feature_views, see README.md).
+#
+# Feature Views console only. Every payment is scored on the route-optimized scorer before it is produced to Kafka,
+# and Warm up / Turn off start and stop the Feature Views pipelines and the online store.
+#   DATABRICKS_WAREHOUSE_ID  SQL warehouse that loads the customers for the payment generator
+#   CATALOG, SCHEMA          the accelerator's catalog and schema
+#   KAFKA_CONNECTION         Unity Catalog Kafka connection (MSK IAM)
+#   KAFKA_CREDENTIAL         its UC service credential
+#   KAFKA_TOPIC              payments topic (key = customer_id)
+#   SCORER_ENDPOINT          route-optimized real-time scorer (default fraud-scorer-realtime)
+#   FEATURE_ENDPOINT         Feature Serving endpoint (default fraud-customer-features)
+#   LAKEBASE_ENDPOINT        Feature Views online store, projects/<project>/branches/production/endpoints/primary
+#   QUERY_SP_CLIENT_ID / QUERY_SP_CLIENT_SECRET  optional query service principal (else the app's own)
+#   FILES_PATH               workspace folder of the bundle's files, for the "Open in workspace" links
+#   AUTO_OFF_IDLE_MIN        turn the live pipelines off after this many idle minutes (default 20, 0 = never)
+#   MOCK                     1 runs the whole UI with no workspace (local only)
