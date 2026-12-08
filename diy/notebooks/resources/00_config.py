@@ -94,6 +94,10 @@ checkpoint_root = f"/Volumes/{catalog}/{schema}/checkpoints"
 # credential. Do NOT also set kafka.security.protocol / kafka.sasl.mechanism. Those conflict with
 # databricks.serviceCredential.
 kafka_bootstrap = w.connections.get(kafka_connection).options["bootstrap_servers"]
+# Short id of the Kafka cluster behind the connection. Offsets only mean something on one cluster, so long-running
+# queries key their checkpoints by it: repointing the connection at a new cluster starts a fresh checkpoint.
+kafka_cluster_id = __import__("hashlib").sha1(
+    ",".join(sorted(h.strip() for h in kafka_bootstrap.split(","))).encode()).hexdigest()[:8]
 KAFKA_OPTS = {
     "kafka.bootstrap.servers": kafka_bootstrap,
     "databricks.serviceCredential": service_credential,

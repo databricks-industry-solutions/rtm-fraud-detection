@@ -147,7 +147,7 @@ todo = [f for f in rolling if not is_online(f)]
 if STAGE == "stream" and todo:
     # Same source, entity and no filter: one call, one RTM pipeline for both rolling windows.
     fe.materialize_features(features=todo, online_config=online, trigger=StreamingMode(),
-                            tags={"project": "fraud-fv"})
+                            tags=fc.tags("fraud-fv"))
     print("RTM materialized", [f.full_name.split(".")[-1] for f in todo])
 
 todo = [f for f in sawtooth if not is_online(f)]
@@ -159,7 +159,7 @@ if STAGE == "sawtooth" and todo:
                            "notebook 07 with mode=replay first, or the Sawtooth baseline starts empty")
     try:
         fe.materialize_features(features=todo, offline_config=sawtooth_offline, online_config=online,
-                                trigger=StreamingMode(), tags={"project": "fraud-fv-sawtooth"})
+                                trigger=StreamingMode(), tags=fc.tags("fraud-fv-sawtooth"))
         print("Sawtooth materialized", [f.full_name.split(".")[-1] for f in todo])
     except Exception as e:
         # Some releases accept one Sawtooth feature per call: fall back to one call each.
@@ -167,7 +167,7 @@ if STAGE == "sawtooth" and todo:
         for f in todo:
             if not is_online(f):
                 fe.materialize_features(features=[f], offline_config=sawtooth_offline, online_config=online,
-                                        trigger=StreamingMode(), tags={"project": "fraud-fv-sawtooth"})
+                                        trigger=StreamingMode(), tags=fc.tags("fraud-fv-sawtooth"))
                 print("Sawtooth materialized", f.full_name.split(".")[-1])
 
 # COMMAND ----------

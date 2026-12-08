@@ -99,6 +99,29 @@ describe('demo power', () => {
     expect(ws.ep.disabled).toBe(true);
   });
 
+  it('skips a materialization job that no longer exists instead of failing Warm up and Turn off', async () => {
+    const ws = workspace(false, 'ACTIVE', Date.now() - 2 * DAY);
+    const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (path.includes('materialized-features')) {
+        return { materialized_features: [
+          { job_id: 55, cron_schedule_trigger: { cron_expression: '0 0 2 * * ?' } },
+          { job_id: 99, cron_schedule_trigger: { cron_expression: '0 0 3 * * ?' } }, // deleted
+        ] } as T;
+      }
+      if (path === '/api/2.1/jobs/get?job_id=99') {
+        throw new Error('GET /api/2.1/jobs/get 400: {"error_code":"INVALID_PARAMETER_VALUE","message":"Job 99 does not exist."}');
+      }
+      return ws.api<T>(method, path, body);
+    };
+    await startPower({ api, endpoint: 'projects/p/branches/b/endpoints/e', wake: ws.wake, features: ['c.s.f'] }, 0);
+    await catchUpBatch();
+    expect(ws.calls).toEqual(['POST /api/2.1/jobs/run-now']); // job 55 only
+    expect(powerStatus().error).toBeNull();
+    holdPaused();
+    await pause();
+    expect(ws.schedule.pause_status).toBe('PAUSED');
+  });
+
   it('looks the batch jobs up once per catch-up and clears a previous catch-up error', async () => {
     const ws = workspace(false, 'ACTIVE', Date.now() - 2 * DAY);
     let lookups = 0;

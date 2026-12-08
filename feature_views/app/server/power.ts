@@ -139,8 +139,26 @@ async function batchJobs(d: PowerDeps): Promise<number[]> {
       'GET', `/api/2.0/feature-engineering/materialized-features?feature_name=${encodeURIComponent(feature)}`);
     for (const m of r.materialized_features ?? []) if (!m.streaming_mode && m.cron_schedule_trigger && m.job_id) jobs.add(m.job_id);
   }
-  jobsCache = { at: Date.now(), ids: [...jobs] };
+  // A materialization can still list a job that was deleted (e.g. by a workspace cleanup). Skip those, so Warm up and
+  // Turn off still manage the jobs that exist; re-materialize the feature to get its job back.
+  const live: number[] = [];
+  for (const id of jobs) {
+    try {
+      await d.api('GET', `/api/2.1/jobs/get?job_id=${id}`);
+      live.push(id);
+    } catch (e) {
+      if (!isMissingJob(e)) throw e;
+      console.warn(`[power] batch materialization job ${id} no longer exists: skipped (re-materialize its feature)`);
+    }
+  }
+  jobsCache = { at: Date.now(), ids: live };
   return jobsCache.ids;
+}
+
+/** Jobs API answer for a deleted job: 400 INVALID_PARAMETER_VALUE "Job <id> does not exist." (or 404). */
+export function isMissingJob(e: unknown): boolean {
+  const s = String(e);
+  return /does not exist/i.test(s) || /RESOURCE_DOES_NOT_EXIST/.test(s);
 }
 
 type Schedule = { quartz_cron_expression: string; timezone_id: string; pause_status?: string };

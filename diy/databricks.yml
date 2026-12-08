@@ -27,6 +27,11 @@ include:
   - resources/*.yml
 
 variables:
+  remove_after:
+    description: >-
+      RemoveAfter tag (YYYY-MM-DD) on the jobs and pipelines. Some Databricks demo workspaces delete untagged jobs
+      after 30 days; elsewhere it is only a tag.
+    default: "2027-06-01"
   catalog:
     description: Unity Catalog catalog for all assets of this track
     default: fins_industry_solutions
@@ -66,8 +71,14 @@ targets:
   dev:
     mode: development
     default: true
+    presets:
+      tags:
+        RemoveAfter: ${var.remove_after}
   prod:
     mode: production
+    presets:
+      tags:
+        RemoveAfter: ${var.remove_after}
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:

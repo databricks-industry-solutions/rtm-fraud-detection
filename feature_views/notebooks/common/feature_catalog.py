@@ -29,6 +29,14 @@ INFERENCE_LOG = "transaction_inference_log"
 AUDIT_LOG = "mlops_audit_log"
 DEPLOYED = "deployed_endpoints"
 
+# Tags on what Feature Store and Model Serving create for us (materialization jobs and pipelines, endpoints). Some
+# Databricks demo workspaces delete untagged jobs after 30 days; RemoveAfter keeps them. Elsewhere it is only a tag.
+REMOVE_AFTER = "2027-06-01"
+
+
+def tags(project):
+    return {"project": project, "RemoveAfter": REMOVE_AFTER}
+
 # ── Feature Views ────────────────────────────────────────────────────────────
 # Batch (Part 1): DeltaTableSource, SlidingWindow, CronSchedule, offline + online.
 BATCH_TXN = [

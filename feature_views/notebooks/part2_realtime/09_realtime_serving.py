@@ -79,7 +79,7 @@ fc.wait_online_tables(spark, fe, catalog, schema, fc.BATCH + fc.STREAMING, timeo
 
 served = ServedEntityInput(name="fraud-scorer", entity_name=MODEL, entity_version=champion.version,
                            workload_size="Small", scale_to_zero_enabled=True)
-ep = ro_query.create_or_update_route_optimized(w, ENDPOINT, served, tags={"project": "fraud-fv"})
+ep = ro_query.create_or_update_route_optimized(w, ENDPOINT, served, tags=fc.tags("fraud-fv"))
 ep = w.serving_endpoints.get(ENDPOINT)
 assert ep.route_optimized, f"{ENDPOINT} created WITHOUT route optimization: delete and recreate"
 print(f"{ENDPOINT}: route_optimized={ep.route_optimized} state={ep.state.ready}")

@@ -66,7 +66,7 @@ except Exception as e:
 fc.wait_online_tables(spark, fe, catalog, schema, fc.CUSTOMER_PROFILE, timeout_min=40)
 served = ServedEntityInput(name="customer-features", entity_name=SPEC, workload_size="Small",
                            scale_to_zero_enabled=True)
-ep = ro_query.create_or_update_route_optimized(w, ENDPOINT, served, tags={"project": "fraud-fv"})
+ep = ro_query.create_or_update_route_optimized(w, ENDPOINT, served, tags=fc.tags("fraud-fv"))
 ep = w.serving_endpoints.get(ENDPOINT)
 assert ep.route_optimized, f"{ENDPOINT} created WITHOUT route optimization: delete and recreate"
 assert all(e.scale_to_zero_enabled for e in ep.config.served_entities), f"{ENDPOINT}: scale-to-zero off"

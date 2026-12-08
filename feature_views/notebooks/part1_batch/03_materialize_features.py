@@ -85,7 +85,7 @@ for source, names in {"transactions": fc.BATCH_TXN, "fraud_reports": fc.BATCH_RE
         offline_config=offline,
         online_config=online,
         trigger=daily,                     # first backfill runs now, then every day at 02:00 UTC
-        tags={"project": "fraud-fv"},
+        tags=fc.tags("fraud-fv"),
     )
     print(f"{source:<14} materialized {todo}")
 # <<< how:materialize

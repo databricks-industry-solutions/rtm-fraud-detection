@@ -68,7 +68,7 @@ def fraud_probability(amount, payment_type, category, dest, home, count_5m, sum_
 
 # Checkpoint per Kafka source: stored offsets belong to one cluster + topic. Sharing a path across sources (e.g. the
 # same topic name on two clusters) resumes from offsets that do not exist there (OffsetOutOfRangeException).
-CKPT = f"{checkpoint_root}/rtm03_service/{kafka_connection}/{kafka_topic}"
+CKPT = f"{checkpoint_root}/rtm03_service/{kafka_connection}-{kafka_cluster_id}/{kafka_topic}"  # new cluster, new checkpoint
 seed = initial_state_from_history(spark.table(HISTORY)) if spark.catalog.tableExists(HISTORY.replace("`", "")) else None
 scored = (score_rules(with_customer_state(
               read_payments(dbutils.widgets.get("starting_offsets"), max_partitions=KAFKA_MAX_PARTITIONS),

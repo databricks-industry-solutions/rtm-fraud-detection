@@ -84,7 +84,7 @@ if MODEL_EP not in {e.name for e in w.serving_endpoints.list()}:
             name=MODEL_EP,
             route_optimized=True,            # creation-time only: cannot be switched on later
             config=EndpointCoreConfigInput(name=MODEL_EP, served_entities=[served]),
-            tags=[EndpointTag(key="project", value="fraud-fv")],
+            tags=[EndpointTag(key=k, value=v) for k, v in fc.tags("fraud-fv").items()],
         )
     except ResourceAlreadyExists:
         pass                                 # created concurrently: rolled below like any existing one
