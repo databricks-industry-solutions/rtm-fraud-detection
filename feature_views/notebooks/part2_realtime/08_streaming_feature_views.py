@@ -208,6 +208,14 @@ if STAGE == "sawtooth":
                 if not m.get("streaming_mode") and m.get("job_id")}
     for job_id in sorted(saw_jobs):
         deadline = time.time() + 45 * 60
+        try:
+            list(w.jobs.list_runs(job_id=int(job_id), limit=1))
+        except Exception as e:
+            if "does not exist" not in str(e):
+                raise
+            # Feature Store can run this job out of sight of the Jobs API; the baseline check below verifies it.
+            print(f"Sawtooth batch job {job_id} is not visible to the Jobs API: checking its baseline table instead")
+            continue
         while True:
             runs = list(w.jobs.list_runs(job_id=int(job_id), limit=1))
             active = runs and runs[0].state.life_cycle_state.value in ("PENDING", "QUEUED", "RUNNING", "TERMINATING")
