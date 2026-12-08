@@ -140,7 +140,7 @@ def create_or_update_route_optimized(w, name, served_entity, tags=None, timeout_
             print(f"{name}: served entity already current; skipping redundant image rebuild")
         else:
             if ready != "READY":
-                print(f"{name}: {ready} (e.g. scale-from-zero timed out); redeploying it")
+                print(f"{name}: {ready}, e.g. a scale-from-zero timeout: redeploying")
             w.serving_endpoints.wait_get_serving_endpoint_not_updating(
                 name=name, timeout=timedelta(minutes=timeout_min))
             w.serving_endpoints.update_config(name=name, served_entities=[served_entity])
