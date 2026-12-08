@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Play, Square, Radio, Zap, Gauge, Flame, LoaderCircle, CircleCheck, Power, ShieldAlert, Timer, Database } from 'lucide-react';
 import { api, DECISION_STYLE, money, ms, PAYMENT_LABEL, type DiyDecision, type DiyStats, type Decision, type MapView } from '@/lib/api';
+import { diySignals, SIGNAL_COLUMNS } from '@/lib/featureSignals';
+import { FeatureSignalsCard } from '@/views/FeatureSignalsCard';
+import { TryPanel } from '@/views/TryPanel';
 import { useLive } from '@/lib/useLive';
 import { DiyLandingPanel } from '@/views/DiyLandingPanel';
 import { DiyCustomerPanel, DiyNotice, Reasons } from '@/views/diyParts';
@@ -331,6 +334,16 @@ export function DashboardView() {
         </div>
         <DiyLandingPanel diy={diy} />
       </div>
+
+      <FeatureSignalsCard
+        title="Features behind each flag"
+        sub="the per-customer state the job scored, before this payment updated it"
+        columns={SIGNAL_COLUMNS}
+        rows={flagged.map((d) => ({ txn_id: d.txn_id, at: d.at, customer_id: d.customer_id, amount: d.amount, decision: d.decision, signals: diySignals(d) }))}
+        emptyText={ready ? 'Flagged payments and their features show here.' : 'Warm up the DIY job, then start live traffic.'}
+      />
+
+      <TryPanel ready={ready} />
     </div>
   );
 }

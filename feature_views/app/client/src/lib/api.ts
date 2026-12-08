@@ -32,6 +32,7 @@ export interface Decided {
   decision: Decision | null;
   score_ms: number | null; // scorer round trip
   error?: string;
+  features?: Record<string, number>; // flagged payments: the features the scorer saw (Feature Serving, before publish)
 }
 
 /** The map, feed and counters over one window. */
@@ -130,12 +131,28 @@ async function call<T>(path: string, body?: unknown, method?: string, timeoutMs?
   return data as T;
 }
 
+export const TRY_PROFILES = [
+  { id: 'everyday', label: 'Everyday purchase', hint: 'card present, home country, typical amount' },
+  { id: 'traveler', label: 'Traveler', hint: 'card present abroad, typical amount' },
+  { id: 'amount_spike', label: 'Amount spike', hint: 'about 30x the usual online amount' },
+  { id: 'account_takeover', label: 'Account takeover', hint: 'large wire to a new high-risk country' },
+  { id: 'card_testing', label: 'Card testing', hint: '6 small charges in 2 seconds' },
+] as const;
+export type TryProfile = (typeof TRY_PROFILES)[number]['id'];
+export interface TriedPayment {
+  txn_id: string; amount: number; payment_type: string; origin: string; dest: string;
+  p: number | null; decision: Decision | null; score_ms: number | null; error?: string;
+  features: Record<string, number> | null;
+}
+export interface TryResult { profile: TryProfile; customer_id: string; payments: TriedPayment[]; total_ms: number }
+
 export const api = {
   config: () => call<AppConfig>('/api/config'),
   traffic: () => call<TrafficState>('/api/traffic'),
   trafficStart: (eps: number, seconds: number) => call<TrafficState>('/api/traffic', { eps, seconds }),
   trafficStop: () => call<TrafficState>('/api/traffic', undefined, 'DELETE'),
   warmUp: () => call<PipelineStatus>('/api/pipelines', {}),
+  tryPayment: (profile: TryProfile) => call<TryResult>('/api/try', { profile }, undefined, 15_000),
   turnOff: () => call<PipelineStatus>('/api/pipelines', undefined, 'DELETE'),
   activity: () => call<AutoOff | null>('/api/activity', {}),
   autoOff: () => call<AutoOff | null>('/api/auto-off'),

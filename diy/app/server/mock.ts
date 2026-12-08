@@ -115,7 +115,7 @@ export function mockDiyFeed(events: Payment[]): void {
         at: commit_at, p: a.prob, decision: a.decision, scenario: null,
         score_ms: decision_at - kafka_at,
         rule_score: a.reasons.length, reasons: a.reasons, model_version: 'mock-diy-1',
-        txn_count_5m: f.customer_txn_count_5m, amount_z: Math.round(a.deviation * 100) / 100, is_new_dest: false,
+        txn_count_5m: f.customer_txn_count_5m, amount_sum_10m: f.customer_amount_sum_10m, amount_z: Math.round(a.deviation * 100) / 100, is_new_dest: false,
         event_at, kafka_at, decision_at, commit_at,
       };
       ingestDecisions([row]);

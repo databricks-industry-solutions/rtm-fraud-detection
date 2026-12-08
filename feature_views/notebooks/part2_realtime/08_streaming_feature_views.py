@@ -252,9 +252,18 @@ if app_sp:
     for p in sorted(live):
         w.pipelines.update_permissions(pipeline_id=p, access_control_list=[PipelineAccessControlRequest(
             service_principal_name=app_sp, permission_level=PipelinePermissionLevel.CAN_RUN)])
+    granted_jobs = 0
     for j in sorted(jobs):
-        w.jobs.update_permissions(job_id=str(j), access_control_list=[JobAccessControlRequest(
-            service_principal_name=app_sp, permission_level=JobPermissionLevel.CAN_MANAGE)])
+        # Feature Store may run a materialization job that the Jobs API does not show ("does not exist"); the app
+        # skips those too, so there is nothing to grant.
+        try:
+            w.jobs.update_permissions(job_id=str(j), access_control_list=[JobAccessControlRequest(
+                service_principal_name=app_sp, permission_level=JobPermissionLevel.CAN_MANAGE)])
+            granted_jobs += 1
+        except Exception as e:
+            if "does not exist" not in str(e):
+                raise
+            print(f"materialization job {j} is not visible to the Jobs API: skipped")
     try:
         w.api_client.do("PATCH", f"/api/2.0/permissions/database-projects/{osn}", body={"access_control_list": [
             {"service_principal_name": app_sp, "permission_level": "CAN_MANAGE"}]})
@@ -291,5 +300,5 @@ if app_sp:
             pg.run(stmt)
         pg.close()
         print(f"Postgres role {app_sp}: SELECT on the online tables in {catalog}.{schema}")
-    print(f"Granted {app_name}: CAN_RUN on {len(live)} live pipelines, CAN_MANAGE on {len(jobs)} "
+    print(f"Granted {app_name}: CAN_RUN on {len(live)} live pipelines, CAN_MANAGE on {granted_jobs} "
           f"materialization job(s), {lakebase}, USE SCHEMA and SELECT on {catalog}.{schema}.")

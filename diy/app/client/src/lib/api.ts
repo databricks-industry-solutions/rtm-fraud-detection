@@ -30,6 +30,7 @@ export interface DiyDecision {
   rule_score: number | null;
   model_version: string | null;
   txn_count_5m: number | null;
+  amount_sum_10m: number | null;
   amount_z: number | null;
   is_new_dest: boolean | null;
   visible_ms: number | null; // produce -> visible in Lakebase, on this app's clock (null if produced elsewhere)
@@ -169,12 +170,26 @@ async function call<T>(path: string, body?: unknown, method?: string, timeoutMs?
   return data as T;
 }
 
+export const TRY_PROFILES = [
+  { id: 'everyday', label: 'Everyday purchase', hint: 'card present, home country, typical amount' },
+  { id: 'traveler', label: 'Traveler', hint: 'card present abroad, typical amount' },
+  { id: 'amount_spike', label: 'Amount spike', hint: 'about 30x the usual online amount' },
+  { id: 'account_takeover', label: 'Account takeover', hint: 'large wire to a new high-risk country' },
+  { id: 'card_testing', label: 'Card testing', hint: '6 small charges in 2 seconds' },
+] as const;
+export type TryProfile = (typeof TRY_PROFILES)[number]['id'];
+export interface TryResult {
+  profile: TryProfile; customer_id: string; total_ms: number;
+  payments: { txn_id: string; amount: number; payment_type: string; origin: string; dest: string; decision: DiyDecision | null }[];
+}
+
 export const api = {
   config: () => call<AppConfig>('/api/config'),
   traffic: () => call<TrafficState>('/api/traffic'),
   trafficStart: (eps: number, seconds: number) => call<TrafficState>('/api/traffic', { eps, seconds }),
   trafficStop: () => call<TrafficState>('/api/traffic', undefined, 'DELETE'),
   warmUp: () => call<DiyPipelineStatus>('/api/pipelines', {}),
+  tryPayment: (profile: TryProfile) => call<TryResult>('/api/try', { profile }, undefined, 25_000),
   turnOff: () => call<DiyPipelineStatus>('/api/pipelines', undefined, 'DELETE'),
   activity: () => call<AutoOff | null>('/api/activity', {}),
   autoOff: () => call<AutoOff | null>('/api/auto-off'),

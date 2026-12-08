@@ -115,37 +115,37 @@ export function howModel(n: Names): HowModel {
   ];
   const steps: Step[] = [
     {
-      key: 'kafka', title: '1 · Payments reach Kafka',
-      body: `The console's payment generator stamps each payment's event_time as it is sent, and writes it to ${n.topic}, keyed by customer_id. The DIY job reads that topic in-stream: read_payments() connects through the Unity Catalog Kafka connection and its service credential, and drops marker records.`,
+      key: 'kafka', title: '1 · Publish payment',
+      body: `The console publishes each payment to ${n.topic}, keyed by customer_id. The Real-Time Mode job reads the topic through a Unity Catalog Kafka connection and drops non-payment records.`,
       boxes: ['kafka', 'read'], edges: ['kafka>read'], code: ['app_generate', 'app_send', 'app_produce', 'diy_read'],
     },
     {
-      key: 'diy_state', title: '2 · Per-customer state',
-      body: 'transformWithState keeps each customer\'s state. Recent payments (10-minute TTL) give the 5-minute count and the 10-minute sum. A running mean and variance of the amount (Welford, 30-day TTL) give the amount deviation. Destinations seen (90-day TTL) show a first payment to a new country. Features are read before the payment is folded into state, so a payment never counts itself.',
+      key: 'diy_state', title: '2 · Keep per-customer state',
+      body: 'transformWithState keeps each customer\'s recent payments, a running amount profile and the destinations seen, each with its own TTL. Features are read before the payment updates state, so a payment never counts itself.',
       boxes: ['read', 'state'], edges: ['read>state'], code: ['diy_state'],
     },
     {
-      key: 'diy_score', title: '3 · Rules and model decide',
-      body: 'rule_points gives an explainable score and its reasons: velocity, amount, first payment to a new destination, high-risk country. The @champion model uses model_features, the same function as training, so the vector is built one way. The training notebook chose the STEP_UP and DECLINE thresholds on dollar loss, offline, from payment_history. Each payment gets APPROVE, STEP_UP or DECLINE with its reasons.',
+      key: 'diy_score', title: '3 · Score with rules and model',
+      body: 'Rules give an explainable score with reasons (velocity, amount, new destination, high-risk country). The model scores the same features it was trained on. Each payment gets APPROVE, STEP_UP or DECLINE.',
       boxes: ['state', 'score', 'history', 'replica', 'train'], edges: ['state>score', 'history>replica', 'replica>train', 'train>score'],
       code: ['diy_rules', 'diy_features', 'diy_train'],
     },
     {
-      key: 'diy_sink', title: '4 · The decision lands in Lakebase',
-      body: `A managed Lakebase sink upserts each decision by txn_id into ${n.diySchema}.decisions, and each customer's state by customer_id into ${n.diySchema}.customer_state with a merge strategy, so a late event never overwrites newer state. Lakebase stamps commit_ts. The service writes a ready heartbeat once both queries are live.`,
+      key: 'diy_sink', title: '4 · Upsert the decision to Lakebase',
+      body: `The managed Lakebase sink upserts each decision by txn_id into ${n.diySchema}.decisions and each customer's state into ${n.diySchema}.customer_state, typically within 100 ms of the payment.`,
       boxes: ['score', 'sink', 'decisions'], edges: ['score>sink', 'sink>decisions'], code: ['diy_sink', 'diy_ready'],
     },
     {
-      key: 'diy_console', title: '5 · The console reads it back',
-      body: 'The console polls Lakebase for decisions after its cursor and keeps a two-minute window for the map, the feed and the counters. It times each payment from its own event_time to the Lakebase commit. The DIY phase (starting, ready, off) comes from the job run and that heartbeat, so traffic is not started before the service is consuming.',
+      key: 'diy_console', title: '5 · Read decisions back',
+      body: 'The console polls Lakebase for new decisions and times each payment from its event_time to the Lakebase commit.',
       boxes: ['decisions', 'console'], edges: ['decisions>console'], code: ['app_diy_read', 'app_diy_ready'],
     },
   ];
   return {
     cols: COLS, rows: 3,
     lanes: [
-      { row: 1, label: 'DIY track · Spark Real-Time Mode on classic compute · in-stream' },
-      { row: 2, label: 'Offline · the training notebook trains the model from payment history' },
+      { row: 1, label: 'Online path · Spark Real-Time Mode on classic compute' },
+      { row: 2, label: 'Offline path · training from payment history' },
     ],
     boxes, edges, steps,
   };

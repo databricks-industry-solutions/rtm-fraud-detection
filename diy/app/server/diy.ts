@@ -33,6 +33,7 @@ export interface DiyDecision extends ViewRow {
   reasons: string[];
   model_version: string | null;
   txn_count_5m: number | null;
+  amount_sum_10m: number | null;
   amount_z: number | null;
   is_new_dest: boolean | null;
   visible_ms: number | null; // produce -> visible in Lakebase, on this app's clock (null when not produced here)
@@ -146,6 +147,7 @@ export function parseDecision(r: Record<string, unknown>): NewDecision | null {
     reasons: toReasons(r.reasons),
     model_version: r.model_version === null || r.model_version === undefined ? null : str(r.model_version),
     txn_count_5m: toNum(r.txn_count_5m),
+    amount_sum_10m: toNum(r.amount_sum_10m),
     amount_z: toNum(r.amount_z),
     is_new_dest: toBool(r.is_new_dest),
     event_at: event,
@@ -283,6 +285,9 @@ export function diyLanding(now = Date.now()): DiyLanding {
 // ── window ───────────────────────────────────────────────────────────────────
 const rows = new Map<string, DiyDecision>(); // by txn_id
 let sorted: DiyDecision[] | null = null; // oldest first, rebuilt when rows change
+
+/** The decision for one payment, once the poller has read it from Lakebase. */
+export const decisionFor = (txnId: string): DiyDecision | undefined => rows.get(txnId);
 
 /** Add decisions read at `seenAt`. Rows already in the window are kept as they were. Returns how many were new. */
 export function ingestDecisions(list: NewDecision[], seenAt = Date.now()): number {

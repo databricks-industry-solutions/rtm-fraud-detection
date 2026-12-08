@@ -23,7 +23,7 @@ function row(id: string, at: number, extra: Partial<Record<string, unknown>> = {
 const decision = (id: string, at: number, decision: NewDecision['decision'] = 'APPROVE', extra: Partial<NewDecision> = {}): NewDecision => ({
   txn_id: id, customer_id: 'cust_1', amount: 10, payment_type: 'ach', merchant_category: 'utilities', origin: 'US', dest: 'US',
   event_time: '', at, p: 0.1, decision, scenario: null, score_ms: 50, rule_score: 0, reasons: [], model_version: 'v7',
-  txn_count_5m: 1, amount_z: 0, is_new_dest: false, event_at: null, kafka_at: null, decision_at: null, commit_at: at, ...extra,
+  txn_count_5m: 1, amount_sum_10m: 10, amount_z: 0, is_new_dest: false, event_at: null, kafka_at: null, decision_at: null, commit_at: at, ...extra,
 });
 
 /** A fake pg pool that answers the decisions query from `pages` (one array per call), and records the parameters. */

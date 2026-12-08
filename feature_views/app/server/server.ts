@@ -6,7 +6,7 @@ import { freshnessRows, pingLakebase, pipelineTimesError, startPipelineTimes, wa
 import {
   cursorNow, freshPointsSince, knownCustomers, lastRunSnapshot, lastVisitAt, liveView, probeFreshness, recordServing,
   startStream, startTraffic, stats, stopTraffic, touch, trafficState, VISIT_WINDOW_MS,
-  type Customer, type Payment, type ScoreResult,
+  tryPayment, TRY_PROFILES, type Customer, type Payment, type ScoreResult, type TryProfile,
 } from './stream.js';
 import { parseScores } from './scores.js';
 import { autoOffStatus, pipelineStatus, startPipelines, turnOff, warmUp, type Phase } from './pipelines.js';
@@ -446,6 +446,29 @@ function routes(app: Application) {
     try {
       await startTraffic(Math.min(200, Math.max(1, Number(b.eps ?? 25))), Math.min(1800, Math.max(10, Number(b.seconds ?? 600))));
       res.json(trafficState());
+    } catch (e) {
+      res.status(502).json({ error: String(e).slice(0, 300) });
+    }
+  });
+  // Try a payment: one profile's payment(s) for a real customer, scored and published like live traffic.
+  app.post('/api/try', async (req, res) => {
+    const profile = ((req.body ?? {}) as { profile?: TryProfile }).profile as TryProfile;
+    if (!TRY_PROFILES.includes(profile)) {
+      res.status(400).json({ error: `profile must be one of ${TRY_PROFILES.join(', ')}` });
+      return;
+    }
+    if (isPaused()) {
+      res.status(409).json({ error: PAUSED_ERROR, paused: true });
+      return;
+    }
+    const st = pipelineStatus();
+    if (st.phase !== 'ready' && st.phase !== 'unknown') {
+      res.status(409).json({ error: trafficWaitMessage(st.phase) });
+      return;
+    }
+    touch();
+    try {
+      res.json(await tryPayment(profile));
     } catch (e) {
       res.status(502).json({ error: String(e).slice(0, 300) });
     }

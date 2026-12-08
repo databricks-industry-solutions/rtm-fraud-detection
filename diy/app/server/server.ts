@@ -2,7 +2,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Application } from 'express';
 import { createApp, analytics, server } from '@databricks/appkit';
-import { knownCustomers, startStream, startTraffic, stats, stopTraffic, trafficState, type Customer } from './stream.js';
+import {
+  knownCustomers, startStream, startTraffic, stats, stopTraffic, trafficState, tryPayment, TRY_PROFILES, type Customer, type TryProfile,
+} from './stream.js';
 import { mockCustomers, mockDiyFeed, mockDiyHeartbeat, mockDiyReady, mockJobApi, mockProduce } from './mock.js';
 import { customerState, diyError, diyLanding, diyStats, diyStatus, diyView, serviceHeartbeat, startDiy, windowRows } from './diy.js';
 import {
@@ -274,6 +276,25 @@ function routes(app: Application) {
     try {
       await startTraffic(Math.min(200, Math.max(1, Number(b.eps ?? 25))), Math.min(1800, Math.max(10, Number(b.seconds ?? 600))));
       res.json(trafficState());
+    } catch (e) {
+      res.status(502).json({ error: String(e).slice(0, 300) });
+    }
+  });
+  // Try a payment: publish one profile's payment(s) and wait for the DIY job's decision in Lakebase.
+  app.post('/api/try', async (req, res) => {
+    const profile = ((req.body ?? {}) as { profile?: TryProfile }).profile as TryProfile;
+    if (!TRY_PROFILES.includes(profile)) {
+      res.status(400).json({ error: `profile must be one of ${TRY_PROFILES.join(', ')}` });
+      return;
+    }
+    if (DIY_JOB) await refreshDiyJob(true);
+    const st = diyPipelineStatus();
+    if (st.phase !== 'ready' && st.phase !== 'unknown') {
+      res.status(409).json({ error: trafficWaitMessage(st.phase) });
+      return;
+    }
+    try {
+      res.json(await tryPayment(profile));
     } catch (e) {
       res.status(502).json({ error: String(e).slice(0, 300) });
     }

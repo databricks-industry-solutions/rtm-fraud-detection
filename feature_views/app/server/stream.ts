@@ -281,6 +281,8 @@ export interface Decided {
   txn_id: string; customer_id: string; amount: number; payment_type: PaymentType; merchant_category: string;
   origin: string; dest: string; event_time: string; at: number; scenario: Scenario;
   p: number | null; decision: Decision | null; score_ms: number | null; error?: string;
+  // Flagged payments only: the customer's stored features as the scorer saw them (read before the payment is published).
+  features?: Record<string, number>;
 }
 const decided: Decided[] = []; // last WINDOW_MS, oldest first
 const scoreSamples: { at: number; ms: number }[] = [];
@@ -437,6 +439,32 @@ async function scoreAll(d: StreamDeps, items: { payment: Payment; scenario: Scen
   });
 }
 
+const FEATURES_TIMEOUT_MS = 800;
+
+/** For flagged payments, read the customer's features from Feature Serving before the payment is published, so they
+ *  are the values the scorer used (the payment has not updated them yet). Best effort: a slow or failed read only
+ *  leaves the features out. */
+async function attachFeatures(d: StreamDeps, scored: Decided[]) {
+  const flagged = scored.filter((s) => s.decision === 'STEP_UP' || s.decision === 'DECLINE');
+  if (!flagged.length) return;
+  const ids = [...new Set(flagged.map((s) => s.customer_id))];
+  try {
+    const { outputs } = await withTimeout(d.lookup(ids), FEATURES_TIMEOUT_MS, 'feature lookup');
+    const byCustomer = new Map(ids.map((id, i) => [id, outputs[i] ?? {}]));
+    for (const s of flagged) {
+      const row = byCustomer.get(s.customer_id) ?? {};
+      const f: Record<string, number> = {};
+      for (const [k, v] of Object.entries(row)) {
+        const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+        if (Number.isFinite(n)) f[k] = n;
+      }
+      if (Object.keys(f).length) s.features = f;
+    }
+  } catch {
+    // features are a display aid; never hold up scoring or publishing
+  }
+}
+
 // >>> how:app_score
 /** One 250 ms tick: generate this tick's payments, score every one on the real-time scorer, THEN write them to Kafka. */
 async function tick(d: StreamDeps, session: TrafficSession) {
@@ -446,6 +474,7 @@ async function tick(d: StreamDeps, session: TrafficSession) {
   const items = Array.from({ length: n }, () => nextPayment());
   // The decision on the features as they stood before this payment.
   const scored = await scoreAll(d, items);
+  await attachFeatures(d, scored);
   const timed = Date.now() >= session.measureFrom ? Array.from({ length: PROBES_PER_TICK }, () => probePayment('probe_')) : [];
   // Stamp event_time when the payment is sent, after the scorer call (which does not use event_time). Otherwise the
   // scorer round trip would be counted as Kafka time in every downstream measurement.
@@ -670,6 +699,66 @@ export async function probeFreshness(timeoutMs = 30_000): Promise<number> {
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`test event not servable after ${timeoutMs / 1000} s`);
+}
+
+// ── try a payment ────────────────────────────────────────────────────────────
+export const TRY_PROFILES = ['everyday', 'traveler', 'amount_spike', 'account_takeover', 'card_testing'] as const;
+export type TryProfile = (typeof TRY_PROFILES)[number];
+export interface TriedPayment {
+  txn_id: string; amount: number; payment_type: PaymentType; origin: string; dest: string;
+  p: number | null; decision: Decision | null; score_ms: number | null; error?: string;
+  features: Record<string, number> | null; // what the scorer looked up, read just before scoring
+}
+export interface TryResult { profile: TryProfile; customer_id: string; payments: TriedPayment[]; total_ms: number }
+
+const CARD_TEST_BURST = 6;
+const CARD_TEST_GAP_MS = 300; // lets each test charge reach the Real-Time Mode features before the next is scored
+
+function tryPayments(profile: TryProfile, c: Customer): Payment[] {
+  switch (profile) {
+    case 'everyday': return [payment(c, 'card_present', typicalAmount('card_present'), c.home_country)];
+    case 'traveler': return [payment(c, 'card_present', typicalAmount('card_present'), pick(TRAVEL_DEST.filter((x) => x !== c.home_country)), 'restaurant')];
+    case 'amount_spike': return [payment(c, 'ecommerce', cents(TYPICAL.ecommerce.median * 30), c.home_country, 'electronics')];
+    case 'account_takeover': return [payment(c, 'wire', cents(6_000 + Math.random() * 6_000), pick(TAKEOVER_DEST))];
+    case 'card_testing': {
+      const dest = pick(TESTING_MERCHANT);
+      return Array.from({ length: CARD_TEST_BURST }, () => payment(c, 'ecommerce', cents(0.5 + Math.random() * 4.5), dest, 'digital_goods'));
+    }
+  }
+}
+
+const numbers = (row: Record<string, unknown> | undefined): Record<string, number> | null => {
+  const f: Record<string, number> = {};
+  for (const [k, v] of Object.entries(row ?? {})) {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    if (Number.isFinite(n)) f[k] = n;
+  }
+  return Object.keys(f).length ? f : null;
+};
+
+/** Send one profile's payment(s) for a real customer, the same way live traffic does: read the features, score, then
+ *  publish. Card testing sends a short burst, so the velocity features build up between charges. */
+export async function tryPayment(profile: TryProfile): Promise<TryResult> {
+  const d = deps;
+  if (!d) throw new Error('stream module not started');
+  await loadCustomers(d);
+  const c = customers[Math.floor(Math.random() * customers.length)];
+  const t0 = Date.now();
+  const out: TriedPayment[] = [];
+  const items = tryPayments(profile, c);
+  for (const [i, e] of items.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, CARD_TEST_GAP_MS));
+    const read = await withTimeout(d.lookup([c.customer_id]), FEATURES_TIMEOUT_MS, 'feature lookup').catch(() => null);
+    const [scored] = await scoreAll(d, [{ payment: e, scenario: profile === 'everyday' ? 'legit' : profile === 'traveler' ? 'travel' : profile }]);
+    e.event_time = new Date().toISOString();
+    await produce([e]);
+    remember(scored);
+    out.push({
+      txn_id: e.txn_id, amount: e.amount, payment_type: e.payment_type, origin: e.origin_country, dest: e.dest_country,
+      p: scored.p, decision: scored.decision, score_ms: scored.score_ms, error: scored.error, features: numbers(read?.outputs[0]),
+    });
+  }
+  return { profile, customer_id: c.customer_id, payments: out, total_ms: Date.now() - t0 };
 }
 
 /** Real customer ids for the Live stream feature panel's default selection. */

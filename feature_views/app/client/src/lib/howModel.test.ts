@@ -50,12 +50,13 @@ describe('How it works model (Feature Views)', () => {
     expect(m.steps.flatMap((s) => s.code).some((c) => c.startsWith('diy') || c.startsWith('app_diy'))).toBe(false);
   });
 
-  it('has the Feature Views walkthrough in order: score then produce, features, batch and store, serving, training', () => {
+  it('has the walkthrough in order: score and publish, streaming, batch, lookup, training', () => {
     expect(m.steps.map((s) => s.key)).toEqual(['fv_score', 'fv_stream', 'fv_features', 'fv_serve', 'fv_train']);
     expect(m.steps[0].code).toEqual(expect.arrayContaining(['app_score', 'app_produce']));
     expect(m.steps[1].code).toEqual(expect.arrayContaining(['stream', 'streaming_features']));
     expect(m.steps[2].code).toEqual(expect.arrayContaining(['batch_features', 'materialize']));
-    expect(m.steps[3].code).toEqual(expect.arrayContaining(['feature_spec', 'endpoints']));
+    expect(m.steps[3].code).toEqual(expect.arrayContaining(['endpoints', 'udf', 'batch_features']));
+    expect(m.steps[3].code).not.toContain('feature_spec'); // Model Serving looks features up itself
     expect(m.steps[4].code).toEqual(['training_set']);
   });
 
@@ -84,7 +85,14 @@ describe('How it works model (Feature Views)', () => {
     expect(text).not.toContain('fraud-scorer-realtime');
   });
 
-  it('has the Feature Views lane and the offline lane', () => {
+  it('trains point in time on batch and streaming history', () => {
+    const train = m.steps[4];
+    expect(train.title).toMatch(/Train/);
+    expect(train.edges).toEqual(expect.arrayContaining(['batchfv>trainfv', 'ingest>trainfv']));
+    expect(drawnText(m)).not.toMatch(/[Oo]ut-of-time/);
+  });
+
+  it('has the online lane and the offline lane', () => {
     expect(m.rows).toBe(3);
     expect(m.lanes.map((l) => l.row)).toEqual([1, 2]);
   });

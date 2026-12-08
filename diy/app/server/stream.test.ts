@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { kafkaMessages, nextPayment, startStream, startTraffic, stats, stopTraffic, trafficState, type Payment } from './stream';
-import { mockCustomers } from './mock';
+import { kafkaMessages, nextPayment, startStream, startTraffic, stats, stopTraffic, trafficState, tryPayment, TRY_PROFILES, type Payment } from './stream';
+import { mockCustomers, mockDiyFeed } from './mock';
 import { producedAt, resetLedger } from './ledger';
 import { pct } from './view';
 
@@ -15,6 +15,23 @@ function start(customers: number, produce: (events: Payment[]) => Promise<void>)
 }
 
 describe('payment stream (DIY track: generate, stamp, produce)', () => {
+  it('tries each profile: publishes, then returns the DIY job\'s decision from Lakebase', async () => {
+    const order: string[] = [];
+    start(50, async (events) => {
+      for (const e of events) order.push(e.txn_id);
+      mockDiyFeed(events); // the simulated job decides each payment and its decision "commits" ~60 ms later
+    });
+    for (const profile of TRY_PROFILES) {
+      const r = await tryPayment(profile);
+      expect(r.payments.length).toBe(profile === 'card_testing' ? 6 : 1);
+      for (const p of r.payments) {
+        expect(order).toContain(p.txn_id);
+        expect(p.decision?.txn_id).toBe(p.txn_id);
+        expect(p.decision?.customer_id).toBe(r.customer_id);
+      }
+    }
+  }, 30_000);
+
   it('pct uses nearest rank', () => {
     expect(pct([], 95)).toBeNull();
     expect(pct([5, 1, 3, 2, 4], 50)).toBe(3);

@@ -143,10 +143,10 @@ export function HowView() {
         <div className="dash-h">
           <div>
             <h1>How it works</h1>
-            <p>Click through one payment, end to end. Each step lights up what runs where; click any box to see the code that builds it.</p>
+            <p>Follow one payment end to end. Click any box to see its code.</p>
             <p className="mt-1 max-w-3xl text-[12.5px] text-neutral-500">
-              Feature Views: batch and streaming features in a Lakebase online store, and a route-optimized scorer the console
-              calls before each payment is produced. Each decision is made on the features as they stood before that payment.
+              Feature Views keep batch and streaming features fresh in a Lakebase online store. Model Serving looks them up and
+              scores each payment before it is published.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>

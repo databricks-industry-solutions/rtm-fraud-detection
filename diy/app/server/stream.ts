@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Kafka, type Producer, logLevel, generateAuthTokenFromCredentialsProvider } from './vendor/kafka.js';
 import { recordProduced, producedSince } from './ledger.js';
 import { pct } from './view.js';
+import { decisionFor, type DiyDecision } from './diy.js';
 
 export type Decision = 'APPROVE' | 'STEP_UP' | 'DECLINE';
 export type PaymentType = 'card_present' | 'ecommerce' | 'p2p_transfer' | 'wire' | 'ach';
@@ -275,6 +276,54 @@ async function tick(session: TrafficSession) {
   recordProduced(payments.map((p) => p.txn_id));
 }
 // <<< how:app_send
+
+// ── try a payment ────────────────────────────────────────────────────────────
+export const TRY_PROFILES = ['everyday', 'traveler', 'amount_spike', 'account_takeover', 'card_testing'] as const;
+export type TryProfile = (typeof TRY_PROFILES)[number];
+export interface TryResult {
+  profile: TryProfile; customer_id: string; total_ms: number;
+  payments: { txn_id: string; amount: number; payment_type: PaymentType; origin: string; dest: string; decision: DiyDecision | null }[];
+}
+
+const CARD_TEST_BURST = 6;
+const CARD_TEST_GAP_MS = 300; // lets the job fold each test charge into the customer's state before the next
+const TRY_WAIT_MS = 15_000; // how long to wait for the job's decision to land in Lakebase
+const TRY_POLL_MS = 100;
+
+function tryPayments(profile: TryProfile, c: Customer): Payment[] {
+  switch (profile) {
+    case 'everyday': return [payment(c, 'card_present', typicalAmount('card_present'), c.home_country)];
+    case 'traveler': return [payment(c, 'card_present', typicalAmount('card_present'), pick(TRAVEL_DEST.filter((x) => x !== c.home_country)), 'restaurant')];
+    case 'amount_spike': return [payment(c, 'ecommerce', cents(TYPICAL.ecommerce.median * 30), c.home_country, 'electronics')];
+    case 'account_takeover': return [payment(c, 'wire', cents(6_000 + Math.random() * 6_000), pick(TAKEOVER_DEST))];
+    case 'card_testing': {
+      const dest = pick(TESTING_MERCHANT);
+      return Array.from({ length: CARD_TEST_BURST }, () => payment(c, 'ecommerce', cents(0.5 + Math.random() * 4.5), dest, 'digital_goods'));
+    }
+  }
+}
+
+/** Publish one profile's payment(s) for a real customer, then wait for the DIY job's decisions to land in Lakebase. */
+export async function tryPayment(profile: TryProfile): Promise<TryResult> {
+  const d = deps;
+  if (!d) throw new Error('stream module not started');
+  await loadCustomers(d);
+  const c = customers[Math.floor(Math.random() * customers.length)];
+  const t0 = Date.now();
+  const sent = tryPayments(profile, c);
+  for (const [i, p] of sent.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, CARD_TEST_GAP_MS));
+    p.event_time = nowIso();
+    await produce([p]);
+    recordProduced([p.txn_id]);
+  }
+  const until = Date.now() + TRY_WAIT_MS;
+  while (Date.now() < until && !sent.every((p) => decisionFor(p.txn_id))) await new Promise((r) => setTimeout(r, TRY_POLL_MS));
+  return {
+    profile, customer_id: c.customer_id, total_ms: Date.now() - t0,
+    payments: sent.map((p) => ({ txn_id: p.txn_id, amount: p.amount, payment_type: p.payment_type, origin: p.origin_country, dest: p.dest_country, decision: decisionFor(p.txn_id) ?? null })),
+  };
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

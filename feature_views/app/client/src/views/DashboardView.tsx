@@ -3,6 +3,9 @@ import { Play, Square, Radio, Zap, Gauge, Flame, LoaderCircle, CircleCheck, Powe
 import { api, DECISION_STYLE, money, ms, PAUSED_RE, PAYMENT_LABEL, SCENARIO_LABEL, type Decided, type Decision, type Live } from '@/lib/api';
 import { useLive } from '@/lib/useLive';
 import { LandingPanel } from '@/views/LandingPanel';
+import { fvSignals, SIGNAL_COLUMNS } from '@/lib/featureSignals';
+import { FeatureSignalsCard } from '@/views/FeatureSignalsCard';
+import { TryPanel } from '@/views/TryPanel';
 
 // Live stream: the app scores each payment on the route-optimized scorer, and this page times the Feature Views path
 // (the scorer, the Real-Time Mode feature pipelines and the online store, and the Feature Serving reads).
@@ -381,6 +384,16 @@ export function DashboardView() {
         </div>
         <LandingPanel live={live} warming={warming} />
       </div>
+
+      <FeatureSignalsCard
+        title="Features behind each flag"
+        sub="what the scorer looked up, read before the payment was published"
+        columns={SIGNAL_COLUMNS}
+        rows={flagged.map((d) => ({ txn_id: d.txn_id, at: d.at, customer_id: d.customer_id, amount: d.amount, decision: d.decision, signals: fvSignals(d) }))}
+        emptyText={ready ? 'Flagged payments and their features show here.' : 'Warm up the pipelines, then start live traffic.'}
+      />
+
+      <TryPanel ready={ready && !power?.paused} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   freshPointsSince, lastRunSnapshot, liveView, nextPayment, pct, startStream, startTraffic, stats, stopTraffic, trafficState,
+  tryPayment, TRY_PROFILES,
   type Payment, type ScoreResult,
 } from './stream';
 import { mockCustomers, mockFreshness, mockLookup, mockProduce, mockScore } from './mock';
@@ -75,6 +76,65 @@ describe('payment stream', () => {
     expect(last?.stats.payments_60s).toBeGreaterThanOrEqual(s.payments_60s);
     expect(last?.landing.length).toBeGreaterThan(0);
   }, 15_000);
+
+  it('attaches the features the scorer saw to flagged payments, read before the payment is published', async () => {
+    const looked = new Set<string>();
+    const lookedBeforePublish: boolean[] = [];
+    startStream({
+      host: 'https://example.invalid', getToken: async () => 't', connection: 'c', credential: 'c', topic: 't', warmupMs: 0,
+      customers: () => mockCustomers(50),
+      score: async (payments) => payments.map(() => ({ fraud_probability: 0.9, decision: 'DECLINE' as const, latencyMs: 5 })),
+      produce: async (events) => {
+        for (const e of events) if (!/^(probe_|warm_)/.test(e.customer_id)) lookedBeforePublish.push(looked.has(e.customer_id));
+      },
+      lookup: async (ids) => {
+        for (const id of ids) looked.add(id);
+        return { outputs: ids.map(() => ({ customer_txn_count_5m: 7, customer_avg_amount_30d: '42.5', note: 'x' })), latencyMs: 3 };
+      },
+    });
+    const startedAt = Date.now();
+    await startTraffic(20, 30);
+    await sleep(1_200);
+    const v = liveView();
+    stopTraffic();
+    const flagged = v.flagged.filter((d) => d.at >= startedAt);
+    expect(flagged.length).toBeGreaterThan(3);
+    expect(flagged.every((d) => d.features?.customer_txn_count_5m === 7 && d.features?.customer_avg_amount_30d === 42.5)).toBe(true);
+    expect(flagged.every((d) => d.features && !('note' in d.features))).toBe(true); // numbers only
+    expect(lookedBeforePublish.length).toBeGreaterThan(3);
+    expect(lookedBeforePublish.every(Boolean)).toBe(true); // every flagged payment's features were read before publish
+  }, 10_000);
+
+  it('tries each profile like live traffic: features, score, then publish; card testing is a burst', async () => {
+    const order: string[] = [];
+    startStream({
+      host: 'https://example.invalid', getToken: async () => 't', connection: 'c', credential: 'c', topic: 't', warmupMs: 0,
+      customers: () => mockCustomers(50),
+      score: async (payments) => {
+        for (const p of payments) order.push(`score:${p.txn_id}`);
+        return Promise.all(payments.map((p) => mockScore(p)));
+      },
+      produce: async (events) => {
+        for (const e of events) if (!/^(probe_|warm_)/.test(e.customer_id)) order.push(`produce:${e.txn_id}`);
+        await mockProduce(events);
+      },
+      lookup: mockLookup,
+    });
+    for (const profile of TRY_PROFILES) {
+      const r = await tryPayment(profile);
+      expect(r.profile).toBe(profile);
+      expect(r.payments.length).toBe(profile === 'card_testing' ? 6 : 1);
+      expect(new Set(r.payments.map((p) => p.txn_id)).size).toBe(r.payments.length);
+      for (const p of r.payments) {
+        expect(p.decision).not.toBeNull();
+        expect(p.features).not.toBeNull();
+        expect(order.indexOf(`score:${p.txn_id}`)).toBeLessThan(order.indexOf(`produce:${p.txn_id}`));
+      }
+    }
+    const spike = (await tryPayment('account_takeover')).payments[0];
+    expect(spike.payment_type).toBe('wire');
+    expect(spike.dest).not.toBe(spike.origin);
+  }, 20_000);
 
   it('records a scorer failure on the payment and still writes it to Kafka', async () => {
     const produced: Payment[] = [];

@@ -143,10 +143,9 @@ export function HowView() {
         <div className="dash-h">
           <div>
             <h1>How it works</h1>
-            <p>Click through one payment, end to end. Each step lights up what runs where; click any box to see the code that builds it.</p>
+            <p>Follow one payment end to end. Click any box to see its code.</p>
             <p className="mt-1 max-w-3xl text-[12.5px] text-neutral-500">
-              A Spark Real-Time Mode job decides each payment in-stream and writes the decision, with its reasons, to Lakebase.
-              The console reads those decisions back.
+              A Spark Real-Time Mode job decides each payment in-stream and upserts the decision, with its reasons, to Lakebase.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
