@@ -32,7 +32,10 @@ describe('How it works model (Feature Views)', () => {
     expect(m.steps[0].code).toEqual(expect.arrayContaining(['app_score', 'app_produce']));
     expect(m.steps[1].code[0]).toBe('streaming_features');
     expect(m.steps[2].code[0]).toBe('batch_features');
-    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'batch_features', 'streaming_features']);
+    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'app_score_request', 'app_query']);
+    // step 1 is publishing only: Kafka lit, no scoring arrow
+    expect(m.edges.filter((e) => e.steps.includes(1))).toEqual([]);
+    expect([...m.left, ...m.fsRow, m.lakehouse, ...m.right, ...m.bottom].filter((b) => b.s.includes(1)).map((b) => b.id)).toEqual(['stream']);
     expect(m.steps[4].code).toEqual(['training_set']);
   });
 

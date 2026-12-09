@@ -63,8 +63,8 @@ export function howModel(n: Names): HowModel {
   const steps: Step[] = [
     {
       t: '1 · Publish stream data',
-      b: `The console scores each payment on ${n.scorer}, then publishes it to the Kafka topic ${n.topic}, keyed by customer_id. Scoring first means the decision uses the customer's features as they stood before this payment.`,
-      code: ['app_score', 'app_generate', 'app_produce', 'app_score_request', 'app_query'],
+      b: `The console generates payments and publishes each one to the Kafka topic ${n.topic}, keyed by customer_id. This topic is the stream the streaming Feature Views read in step 2.`,
+      code: ['app_produce', 'app_generate', 'app_score'],
     },
     {
       t: '2 · Process streaming',
@@ -78,8 +78,8 @@ export function howModel(n: Names): HowModel {
     },
     {
       t: '4 · Inference-time lookup',
-      b: `The caller sends only the payment. Model Serving (${n.scorer}) automatically looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount_deviation, has_amount_history, is_cross_border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
-      code: ['udf', 'endpoints', 'batch_features', 'streaming_features'],
+      b: `Before a payment is published, the console sends only the payment, so the decision uses the customer's features as they stood before it. Model Serving (${n.scorer}) automatically looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount_deviation, has_amount_history, is_cross_border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
+      code: ['udf', 'endpoints', 'app_score_request', 'app_query'],
     },
     {
       t: '5 · Train a model',
@@ -107,15 +107,15 @@ export function howModel(n: Names): HowModel {
       cls: 'wide',
     },
     right: [
-      { id: 'scorer', s: [1, 4], b: 'Route-optimized scorer', span: `${n.scorer} · Model Serving`, cls: 'dst' },
+      { id: 'scorer', s: [4], b: 'Route-optimized scorer', span: `${n.scorer} · Model Serving`, cls: 'dst' },
       { id: 'train', s: [5], b: 'Training', span: 'point in time · batch + streaming · Unity Catalog model', cls: 'dst' },
     ],
     bottom: [
-      { id: 'app', s: [1, 4], b: 'Fraud console decision', span: 'APPROVE · STEP_UP · DECLINE', cls: 'dst' },
+      { id: 'app', s: [4], b: 'Fraud console decision', span: 'APPROVE · STEP_UP · DECLINE', cls: 'dst' },
     ],
     boxCode: {
       stream: 'app_produce', lhdata: 'data_model', ingest: 'stream', rtm: 'streaming_features', lakebase: 'materialize',
-      lakehouse: 'batch_features', scorer: 'endpoints', train: 'training_set', app: 'app_score',
+      lakehouse: 'batch_features', scorer: 'endpoints', train: 'training_set', app: 'app_score_request',
     },
     edges: [
       { f: 'lhdata', t: 'lakehouse', steps: [3], kind: 'batch' },
@@ -126,7 +126,7 @@ export function howModel(n: Names): HowModel {
       { f: 'stream', t: 'lakehouse', steps: [2], kind: 'stream', route: 'elbow', dashed: true },
       { f: 'lakehouse', t: 'train', steps: [5], kind: 'batch', label: 'create_training_set', both: true },
       { f: 'lakebase', t: 'scorer', steps: [4], kind: 'stream' },
-      { f: 'scorer', t: 'app', steps: [1, 4], kind: 'stream', route: 'side' },
+      { f: 'scorer', t: 'app', steps: [4], kind: 'stream', route: 'side' },
     ],
   };
 }
