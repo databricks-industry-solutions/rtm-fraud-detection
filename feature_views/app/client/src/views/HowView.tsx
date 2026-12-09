@@ -89,11 +89,6 @@ export function HowView() {
         const x = Math.max(a.r, b.r) + 16;
         d = `M${a.r},${a.cy} H${x} V${b.cy} H${b.r}`;
         if (e.label) label = { text: e.label, x: x - 4, y: (a.cy + b.cy) / 2, anchor: 'end' };
-      } else if (e.route === 'around') {
-        // console -> Kafka: along the bottom, then up the outside of the left column
-        const x = b.l - 14;
-        d = `M${a.l},${a.cy} H${x} V${b.cy} H${b.l}`;
-        if (e.label) label = { text: e.label, x: (a.l + x) / 2, y: a.cy - 7 };
       } else {
         // same row: one straight horizontal line
         const y = (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2;
@@ -179,7 +174,7 @@ export function HowView() {
                 <span>Define a feature once, use it everywhere</span>
                 <code>feature = Feature(...)</code>
               </div>
-              <div className="fs-row three">
+              <div className="fs-row">
                 {model.fsRow.map(box)}
               </div>
               {box(model.lakehouse)}

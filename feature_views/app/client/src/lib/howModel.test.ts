@@ -32,7 +32,7 @@ describe('How it works model (Feature Views)', () => {
     expect(m.steps[0].code).toEqual(expect.arrayContaining(['app_score', 'app_produce']));
     expect(m.steps[1].code[0]).toBe('streaming_features');
     expect(m.steps[2].code[0]).toBe('batch_features');
-    expect(m.steps[3].code).toEqual(['batch_features', 'streaming_features', 'udf', 'endpoints']);
+    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'batch_features', 'streaming_features']);
     expect(m.steps[4].code).toEqual(['training_set']);
   });
 

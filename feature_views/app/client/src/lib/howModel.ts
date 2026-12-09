@@ -26,7 +26,7 @@ export interface EdgeDef {
   t: BoxId;
   steps: number[]; // 1-based steps that draw the edge
   kind: 'stream' | 'batch'; // red = streaming features, dark = batch features
-  route?: 'up' | 'elbow' | 'side' | 'around';
+  route?: 'up' | 'elbow' | 'side';
   label?: string;
   both?: boolean;
   dashed?: boolean;
@@ -79,7 +79,7 @@ export function howModel(n: Names): HowModel {
     {
       t: '4 · Inference-time lookup',
       b: `The caller sends only the payment. Model Serving (${n.scorer}) automatically looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount_deviation, has_amount_history, is_cross_border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
-      code: ['batch_features', 'streaming_features', 'udf', 'endpoints'],
+      code: ['udf', 'endpoints', 'batch_features', 'streaming_features'],
     },
     {
       t: '5 · Train a model',
@@ -118,7 +118,6 @@ export function howModel(n: Names): HowModel {
       lakehouse: 'batch_features', scorer: 'endpoints', train: 'training_set', app: 'app_score',
     },
     edges: [
-      { f: 'app', t: 'stream', steps: [1], kind: 'stream', route: 'around', label: 'publish' },
       { f: 'lhdata', t: 'lakehouse', steps: [3], kind: 'batch' },
       { f: 'lakehouse', t: 'lakebase', steps: [3], kind: 'batch', route: 'up' },
       { f: 'stream', t: 'ingest', steps: [2], kind: 'stream' },
@@ -127,7 +126,7 @@ export function howModel(n: Names): HowModel {
       { f: 'stream', t: 'lakehouse', steps: [2], kind: 'stream', route: 'elbow', dashed: true },
       { f: 'lakehouse', t: 'train', steps: [5], kind: 'batch', label: 'create_training_set', both: true },
       { f: 'lakebase', t: 'scorer', steps: [4], kind: 'stream' },
-      { f: 'scorer', t: 'app', steps: [1, 4], kind: 'stream', route: 'side', both: true },
+      { f: 'scorer', t: 'app', steps: [1, 4], kind: 'stream', route: 'side' },
     ],
   };
 }
