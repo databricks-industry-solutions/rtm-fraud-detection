@@ -64,22 +64,22 @@ export function howModel(n: Names): HowModel {
     {
       t: '1 · Publish stream data',
       b: `The console generates payments and publishes each one to the Kafka topic ${n.topic}, keyed by customer_id. This topic is the stream the streaming Feature Views read in step 2.`,
-      code: ['app_produce', 'app_generate', 'app_score'],
+      code: ['app_produce', 'app_generate'],
     },
     {
       t: '2 · Process streaming',
-      b: `Stream ingestion registers ${n.topic} as payment_events_stream and lands every payment in a managed ingestion table, the history that training, Sawtooth baselines and online store backfills read. Real-Time Mode keeps each customer's window state (Rolling 5 and 10 minutes, Sawtooth 30 days) in a local RocksDB instance and writes model-ready values straight to ${n.online}.`,
+      b: `Stream ingestion registers ${n.topic} as payment_events_stream and lands every payment in a managed ingestion table, the history that training, Sawtooth baselines and streaming backfills read. Real-Time Mode keeps each customer's window state (Rolling 5 and 10 minutes, Sawtooth 30 days) in a local RocksDB instance and writes model-ready values straight to ${n.online}.`,
       code: ['streaming_features', 'stream', 'app_freshness'],
     },
     {
       t: '3 · Process batch',
-      b: `Batch Feature Views read the Delta transactions and fraud_reports tables with sliding windows: payment count and average amount over 90 days, distinct destination countries over 30 days, and confirmed fraud reports over 90 days. Each is one Feature View definition that training and serving share, materialized to ${n.online}, which keeps batch and streaming features as pre-aggregated partial aggregates for fast lookups.`,
+      b: `Batch Feature Views read the Delta transactions and fraud_reports tables with sliding windows: payment count and average amount over 90 days, distinct destination countries over 30 days, and confirmed fraud reports over 90 days. Each is one Feature View definition that training and serving share, materialized to ${n.online}: batch features as final values, Sawtooth features as daily partial aggregates, so a lookup reads a few rows.`,
       code: ['batch_features', 'materialize', 'data_model'],
     },
     {
       t: '4 · Inference-time lookup',
-      b: `Before a payment is published, the console sends only the payment, so the decision uses the customer's features as they stood before it. Model Serving (${n.scorer}) automatically looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount_deviation, has_amount_history, is_cross_border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
-      code: ['udf', 'endpoints', 'app_score_request', 'app_query'],
+      b: `The console calls Model Serving (${n.scorer}) before it publishes each payment, sending only the payment's fields, so the decision uses the customer's features as they stood before it. The endpoint looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount_deviation, has_amount_history, is_cross_border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
+      code: ['udf', 'endpoints', 'app_score', 'app_score_request', 'app_query'],
     },
     {
       t: '5 · Train a model',

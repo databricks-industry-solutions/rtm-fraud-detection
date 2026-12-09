@@ -142,7 +142,7 @@ export function HowView() {
         <div className="dash-h">
           <div>
             <h1>How it works</h1>
-            <p>Click through one payment, end to end. Each step highlights what runs where; click any box to see the code that builds it.</p>
+            <p>Follow one payment end to end. Click any box to see its code.</p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button className="btn ghost" onClick={() => setPlaying((p) => !p)}>

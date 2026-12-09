@@ -25,14 +25,21 @@ describe('How it works model (Feature Views)', () => {
     expect(m.edges.some((e) => e.f === 'lakebase' && e.t === 'scorer')).toBe(true);
   });
 
+  it('describes batch as final values and Sawtooth as partial aggregates, and backfills as streaming', () => {
+    expect(m.steps[2].b).toContain('batch features as final values, Sawtooth features as daily partial aggregates');
+    expect(m.steps[2].b).not.toContain('pre-aggregated');
+    expect(m.steps[1].b).toContain('streaming backfills');
+    expect(m.steps[1].b).not.toContain('online store backfills');
+  });
+
   it('names the steps by what they do, in order', () => {
     expect(m.steps.map((s) => s.t)).toEqual([
       '1 · Publish stream data', '2 · Process streaming', '3 · Process batch', '4 · Inference-time lookup', '5 · Train a model',
     ]);
-    expect(m.steps[0].code).toEqual(expect.arrayContaining(['app_score', 'app_produce']));
+    expect(m.steps[0].code).toEqual(['app_produce', 'app_generate']);
     expect(m.steps[1].code[0]).toBe('streaming_features');
     expect(m.steps[2].code[0]).toBe('batch_features');
-    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'app_score_request', 'app_query']);
+    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'app_score', 'app_score_request', 'app_query']);
     // step 1 is publishing only: Kafka lit, no scoring arrow
     expect(m.edges.filter((e) => e.steps.includes(1))).toEqual([]);
     expect([...m.left, ...m.fsRow, m.lakehouse, ...m.right, ...m.bottom].filter((b) => b.s.includes(1)).map((b) => b.id)).toEqual(['stream']);
