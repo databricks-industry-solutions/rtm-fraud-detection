@@ -107,7 +107,7 @@ export function howModel(n: Names): HowModel {
       cls: 'wide',
     },
     right: [
-      { id: 'scorer', s: [4], b: 'Route-optimized scorer', span: `${n.scorer} · Model Serving`, cls: 'dst' },
+      { id: 'scorer', s: [4], b: 'Model Serving endpoint', span: `${n.scorer} · route-optimized`, cls: 'dst' },
       { id: 'train', s: [5], b: 'Training', span: 'point in time · batch + streaming · Unity Catalog model', cls: 'dst' },
     ],
     bottom: [
