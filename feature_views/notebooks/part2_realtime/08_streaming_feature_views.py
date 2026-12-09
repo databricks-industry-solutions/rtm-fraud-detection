@@ -96,13 +96,14 @@ except Exception:
 # MAGIC %md ## 2 · Streaming features: Rolling for bursts, Sawtooth for the 30-day baseline
 
 # COMMAND ----------
+# >>> how:streaming_features
+# A streaming Feature View: a Stream source, the entity and time columns, and an aggregation over a window.
 def feature(name, description, function):
     return fc.get_or_create_feature(
         fe, catalog, schema, name, description=description, function=function,
         source=StreamSource(full_name=STREAM), entity=["value.customer_id"], timeseries_column="value.event_time")
 
 
-# >>> how:streaming_features
 rolling = [
     feature("customer_txn_count_5m", "Payments by the customer in the last 5 minutes",
             AggregationFunction(Count(input="value.txn_id"), RollingWindow(window_duration=timedelta(minutes=5)))),

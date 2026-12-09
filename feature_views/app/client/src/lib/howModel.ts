@@ -1,37 +1,49 @@
 // The How it works model: the boxes, edges and steps the tab draws, with the deployment's own names (topic, online
 // store, scorer, catalog and schema) from /api/config. Pure data, so the tests can check it without a DOM.
 //
-// Two lanes: the online path (serverless: streaming features, online store, Model Serving) and the offline path
-// (batch Feature Views and point-in-time training), with the Kafka topic as the bus between the console and the stream. Rows are grid rows (six
-// columns); each box sits at (row, col) and may span columns.
+// Layout (HowView.tsx): sources on the left (Kafka, Delta), the Feature Views block in the middle with a streaming row
+// (ingestion, Real-Time Mode, Lakebase) above the Lakehouse, destinations on the right (Model Serving, training), and
+// the console under them. Each box sits in one area; each edge names the route it is drawn with.
 import type { AppConfig } from '@/lib/api';
-
-export type Track = 'shared' | 'fv' | 'offline';
 
 export interface Names {
   topic: string;
   online: string;
   scorer: string;
-  fvSchema: string; // catalog.schema of the Feature Views add-on
+  fvSchema: string; // catalog.schema of the Feature Views track
 }
+
+/** Where a box is drawn. `stream` is the streaming row inside the Feature Views block, `batch` the row under it. */
+export type Area = 'left' | 'stream' | 'batch' | 'right' | 'bottom';
 
 export interface Box {
   id: string;
-  track: Track;
-  row: number;
-  col: number;
-  span: number;
+  area: Area;
   title: string;
   sub: string;
   code: string; // the excerpt a click on the box shows (SPECS id)
-  bus?: boolean; // the Kafka topic: a full-width bar that the lanes hang from
+  cls?: 'src' | 'dst' | 'wide';
 }
+
+/**
+ * How an edge is drawn between two boxes:
+ * - h: straight across, between two boxes in the same row (dy shifts it, so two edges into one box do not overlap)
+ * - up / down: straight up or down at the target's (up) or the source's (down) center, from a wide box or into one
+ * - vert: straight up or down between two stacked boxes
+ * - gap: down from the source into the gap above the Lakehouse, across, then into the target's left side
+ * - side: out of the source's right side, up or down outside the right column, into the target's right side
+ * - around: out of the source's left side, along the bottom, up outside the left column, into the target's left side
+ */
+export type Route = 'h' | 'up' | 'down' | 'vert' | 'gap' | 'side' | 'around';
 
 export interface Edge {
   from: string;
   to: string;
-  kind: 'stream' | 'batch'; // red = streaming path, slate = offline or batch
+  kind: 'stream' | 'batch'; // red = streaming features, slate = batch features
+  route: Route;
   dashed?: boolean;
+  both?: boolean; // a request and its response
+  dy?: number;
   label?: string;
 }
 
@@ -44,20 +56,15 @@ export interface Step {
   code: string[]; // excerpts offered as tabs, in order
 }
 
-export interface Lane {
-  row: number;
-  label: string;
-}
-
 export interface HowModel {
-  cols: number;
-  rows: number;
-  lanes: Lane[];
+  /** The Feature Views block's heading and its two row labels. */
+  block: { title: string; sub: string; code: string; stream: string; batch: string };
   boxes: Box[];
   edges: Edge[];
   steps: Step[];
 }
 
+export const AREAS: Area[] = ['left', 'stream', 'batch', 'right', 'bottom'];
 export const edgeKey = (e: Pick<Edge, 'from' | 'to'>) => `${e.from}>${e.to}`;
 
 /** The deployment's names, with placeholders while the config is still loading. */
@@ -70,105 +77,74 @@ export function namesOf(c: AppConfig | null): Names {
   };
 }
 
-const COLS = 6;
-
-// ── boxes ───────────────────────────────────────────────────────────────────
-
-const kafkaBus = (n: Names, row: number, span: number): Box => ({
-  id: 'kafka', track: 'shared', row, col: 1, span, bus: true,
-  title: `Kafka topic ${n.topic}`,
-  sub: 'Every payment, keyed by customer_id',
-  code: 'app_produce',
-});
-
-/** The online path: ingest the stream, compute streaming features, serve them, score. */
-function onlineBoxes(n: Names, row: number): Box[] {
-  return [
-    { id: 'ingest', track: 'fv', row, col: 1, span: 1, title: 'Stream ingestion', sub: 'Lands the topic in a managed table: history for training and backfills', code: 'stream' },
-    { id: 'rtm', track: 'fv', row, col: 2, span: 1, title: 'Real-Time Mode pipelines', sub: 'Keep per-customer window state and update features as payments arrive', code: 'streaming_features' },
-    { id: 'online', track: 'fv', row, col: 3, span: 1, title: 'Lakebase online store', sub: `${n.online} · batch and streaming features, keyed by customer_id`, code: 'materialize' },
-    { id: 'serving', track: 'fv', row, col: 4, span: 2, title: 'Model Serving', sub: `${n.scorer} · looks up features, runs the Python UDFs and the model, returns a decision`, code: 'endpoints' },
-  ];
-}
-
-/** The console on the online path: it scores each payment, then publishes it to Kafka. */
-const consoleBox = (row: number): Box => ({ id: 'fvconsole', track: 'fv', row, col: 6, span: 1, title: 'Fraud console', sub: 'Scores each payment, then publishes it', code: 'app_score' });
-
-/** The offline path: batch features on Delta, and point-in-time training on batch and streaming history. */
-function offlineBoxes(row: number): Box[] {
-  return [
-    { id: 'delta', track: 'fv', row, col: 2, span: 1, title: 'Delta tables', sub: 'transactions · fraud_reports · customers', code: 'data_model' },
-    { id: 'batchfv', track: 'fv', row, col: 3, span: 1, title: 'Batch Feature Views', sub: 'Windowed aggregates over Delta, refreshed daily', code: 'batch_features' },
-    { id: 'trainfv', track: 'fv', row, col: 5, span: 1, title: 'Point-in-time training', sub: 'Every feature as of each payment, batch and streaming', code: 'training_set' },
-  ];
-}
-
-// ── steps ───────────────────────────────────────────────────────────────────
-
-function fvModel(n: Names): HowModel {
-  // rows: 0 Kafka, 1 online path, 2 offline path
-  const boxes = [
-    kafkaBus(n, 0, COLS - 1), // stops short of the last column, so the console's publish line comes up beside it
-    ...onlineBoxes(n, 1),
-    consoleBox(1),
-    ...offlineBoxes(2),
+/** The layout and steps of the Feature Views console. */
+export function howModel(n: Names): HowModel {
+  // Each box says what that part does, not just the asset it creates.
+  const boxes: Box[] = [
+    { id: 'kafka', area: 'left', cls: 'src', title: 'Kafka', sub: `${n.topic} · every payment, keyed by customer_id`, code: 'app_produce' },
+    { id: 'delta', area: 'left', cls: 'src', title: 'Delta tables', sub: 'transactions · fraud_reports · customers', code: 'data_model' },
+    { id: 'ingest', area: 'stream', title: 'Stream ingestion', sub: 'Lands every payment in a managed ingestion table: the history for training, Sawtooth baselines and online store backfills', code: 'stream' },
+    { id: 'rtm', area: 'stream', title: 'Real-Time Mode', sub: 'Keeps window state in a local RocksDB instance and emits model-ready features as each payment arrives', code: 'streaming_features' },
+    { id: 'online', area: 'stream', title: 'Lakebase online store', sub: `${n.online} · batch and streaming features as pre-aggregated partial aggregates, for fast lookups`, code: 'materialize' },
+    { id: 'batchfv', area: 'batch', cls: 'wide', title: 'Lakehouse', sub: 'Batch Feature Views compute windowed aggregates over Delta daily · the managed ingestion table holds the streaming history', code: 'batch_features' },
+    { id: 'serving', area: 'right', cls: 'dst', title: 'Model Serving', sub: `${n.scorer} · looks up features, runs the Python UDFs and the model, returns a prediction`, code: 'endpoints' },
+    { id: 'trainfv', area: 'right', cls: 'dst', title: 'Point-in-time training', sub: 'Batch and streaming features as of each payment\'s event_time', code: 'training_set' },
+    { id: 'fvconsole', area: 'bottom', cls: 'dst', title: 'Fraud console', sub: 'Scores each payment, then publishes it · APPROVE · STEP_UP · DECLINE', code: 'app_score' },
   ];
   const edges: Edge[] = [
-    { from: 'fvconsole', to: 'serving', kind: 'stream' },
-    { from: 'fvconsole', to: 'kafka', kind: 'stream' },
-    { from: 'kafka', to: 'ingest', kind: 'stream' },
-    { from: 'ingest', to: 'rtm', kind: 'stream' },
-    { from: 'rtm', to: 'online', kind: 'stream' },
-    { from: 'online', to: 'serving', kind: 'stream' },
-    { from: 'delta', to: 'batchfv', kind: 'batch' },
-    { from: 'batchfv', to: 'online', kind: 'batch', label: 'materialize' },
-    { from: 'batchfv', to: 'trainfv', kind: 'batch' },
-    { from: 'ingest', to: 'trainfv', kind: 'batch', label: 'stream history' },
-    { from: 'trainfv', to: 'serving', kind: 'batch', dashed: true, label: 'model' },
+    { from: 'fvconsole', to: 'serving', kind: 'stream', route: 'side', both: true, label: 'score' },
+    { from: 'fvconsole', to: 'kafka', kind: 'stream', route: 'around', label: 'publish' },
+    { from: 'kafka', to: 'ingest', kind: 'stream', route: 'h' },
+    { from: 'ingest', to: 'rtm', kind: 'stream', route: 'h' },
+    { from: 'rtm', to: 'online', kind: 'stream', route: 'h' },
+    { from: 'ingest', to: 'batchfv', kind: 'stream', route: 'down', dashed: true, label: 'history' },
+    { from: 'delta', to: 'batchfv', kind: 'batch', route: 'h' },
+    { from: 'batchfv', to: 'online', kind: 'batch', route: 'up', label: 'materialize' },
+    { from: 'online', to: 'serving', kind: 'stream', route: 'h', label: 'lookup' },
+    { from: 'batchfv', to: 'trainfv', kind: 'batch', route: 'h', dy: 10, label: 'batch' },
+    { from: 'ingest', to: 'trainfv', kind: 'stream', route: 'gap', label: 'streaming history, as of event_time' },
+    { from: 'trainfv', to: 'serving', kind: 'batch', route: 'vert', dashed: true, label: 'model' },
   ];
   const steps: Step[] = [
     {
-      key: 'fv_score', title: '1 · Score & publish payment',
-      body: `The console scores each payment on ${n.scorer} before it publishes it to ${n.topic}, so the decision uses the customer's features as they stood before this payment.`,
+      key: 'fv_score', title: '1 · Publish stream data',
+      body: `The console scores each payment on ${n.scorer}, then publishes it to ${n.topic}, keyed by customer_id. Scoring first means the decision uses the customer's features as they stood before this payment.`,
       boxes: ['fvconsole', 'serving', 'kafka'], edges: ['fvconsole>serving', 'fvconsole>kafka'],
       code: ['app_score', 'app_generate', 'app_score_request', 'app_query', 'app_produce'],
     },
     {
-      key: 'fv_stream', title: '2 · Process streaming features',
-      body: `Stream ingestion lands ${n.topic} in a managed table. Real-Time Mode pipelines keep each customer's window state (Rolling 5 and 10 minutes, Sawtooth 30 days) and upsert the new feature values to ${n.online}, typically within 100 ms of the payment.`,
-      boxes: ['kafka', 'ingest', 'rtm', 'online'], edges: ['kafka>ingest', 'ingest>rtm', 'rtm>online'],
+      key: 'fv_stream', title: '2 · Process streaming',
+      body: `Stream ingestion lands ${n.topic} in a managed ingestion table, the history that training, Sawtooth baselines and online store backfills read. Real-Time Mode keeps each customer's window state (Rolling 5 and 10 minutes, Sawtooth 30 days) in a local RocksDB instance and writes model-ready values to ${n.online}, typically within 100 ms of the payment.`,
+      boxes: ['kafka', 'ingest', 'rtm', 'online', 'batchfv'], edges: ['kafka>ingest', 'ingest>rtm', 'rtm>online', 'ingest>batchfv'],
       code: ['streaming_features', 'stream', 'app_freshness'],
     },
     {
-      key: 'fv_features', title: '3 · Process batch features',
-      body: `Batch Feature Views compute 90-day counts and averages, 30-day destinations and 90-day fraud reports from Delta, and refresh ${n.online} daily. Each feature is defined once and used for both training and serving.`,
+      key: 'fv_features', title: '3 · Process batch',
+      body: `Batch Feature Views compute 90-day counts and averages, 30-day destinations and 90-day fraud reports from Delta and refresh ${n.online} daily. Lakebase keeps batch and streaming features as pre-aggregated partial aggregates, so a lookup merges a few rows instead of scanning history. Each feature is defined once and used for both training and serving.`,
       boxes: ['delta', 'batchfv', 'online'], edges: ['delta>batchfv', 'batchfv>online'],
       code: ['batch_features', 'materialize', 'data_model'],
     },
     {
       key: 'fv_serve', title: '4 · Inference-time lookup',
-      body: `For each request, Model Serving looks up the customer's batch and streaming features in ${n.online}, runs the Python UDFs (amount deviation, cross-border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE. The caller sends only the payment.`,
-      boxes: ['online', 'serving'], edges: ['online>serving'],
-      code: ['endpoints', 'udf', 'batch_features', 'streaming_features'],
+      body: `The caller sends only the payment. For each request, Model Serving automatically looks up the customer's batch and streaming features in ${n.online}, runs the last-mile transformations in Python UDFs (amount deviation, cross-border), runs the model and returns fraud_probability with APPROVE, STEP_UP or DECLINE.`,
+      boxes: ['online', 'serving', 'fvconsole'], edges: ['online>serving', 'fvconsole>serving'],
+      code: ['batch_features', 'streaming_features', 'udf', 'endpoints'],
     },
     {
       key: 'fv_train', title: '5 · Train a model',
-      body: 'create_training_set joins every feature, batch and streaming, as of each payment\'s event_time, so training sees exactly what serving saw. The model is validated on the latest 20% of payments, logged with fe.log_model and served as is.',
-      boxes: ['delta', 'batchfv', 'ingest', 'trainfv', 'serving'], edges: ['batchfv>trainfv', 'ingest>trainfv', 'trainfv>serving'],
+      body: 'create_training_set joins every feature as of each payment\'s event_time: batch Feature Views from Delta and streaming Feature Views from the managed ingestion table, so training sees exactly what serving saw at that moment, with no future data. The model is validated on the latest 20% of payments, logged with fe.log_model and served as is.',
+      boxes: ['batchfv', 'ingest', 'trainfv', 'serving'], edges: ['batchfv>trainfv', 'ingest>trainfv', 'trainfv>serving'],
       code: ['training_set'],
     },
   ];
   return {
-    cols: COLS, rows: 3,
-    lanes: [
-      { row: 1, label: `Online path · serverless · ${n.fvSchema}` },
-      { row: 2, label: 'Offline path · batch features and training' },
-    ],
+    block: {
+      title: 'Feature Views',
+      sub: `Define a feature once, use it for training and serving${n.fvSchema ? ` · ${n.fvSchema}` : ''}`,
+      code: 'fe.create_feature(...)',
+      stream: 'Streaming',
+      batch: 'Batch',
+    },
     boxes, edges, steps,
   };
-}
-
-/** The layout and steps of the Feature Views console. */
-export function howModel(n: Names): HowModel {
-  return fvModel(n);
 }
