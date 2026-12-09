@@ -27,7 +27,7 @@ export function TryPanel({ ready }: { ready: boolean }) {
   const profile = TRY_PROFILES.find((p) => p.id === result?.profile);
 
   return (
-    <div className="xr mt-3 overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
+    <div className="xr overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
       <span className="xr-label">POST /api/try · scorer · Kafka</span>
       <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">
         Try a payment <span className="font-normal normal-case tracking-normal">· send one as a type of customer and see the scorer&apos;s answer</span>
@@ -42,7 +42,7 @@ export function TryPanel({ ready }: { ready: boolean }) {
       </div>
       {error && <div className="px-4 pb-3 text-[12px] text-[#b42318]">{error}</div>}
       {result && last && (
-        <div className="grid grid-cols-1 gap-3 border-t border-[var(--bank-line)] px-4 py-3 lg:grid-cols-[1fr_1.3fr]">
+        <div className="grid grid-cols-1 gap-3 border-t border-[var(--bank-line)] px-4 py-3 2xl:grid-cols-[1fr_1.3fr]">
           <div>
             <div className="text-[12px] text-neutral-500">
               {profile?.label} · <span className="font-mono">{result.customer_id}</span> · {profile?.hint}
@@ -88,7 +88,7 @@ export function TryPanel({ ready }: { ready: boolean }) {
             ) : (
               <div className="mt-2 text-[12px] text-neutral-400">Features not available for this payment.</div>
             )}
-            <div className="mt-2 text-[11px] text-neutral-400">Sent in {ms(result.total_ms)} end to end. The payment is in the feeds above too.</div>
+            <div className="mt-2 text-[11px] text-neutral-400">Sent in {ms(result.total_ms)} end to end. It is in the flagged table below if it was flagged.</div>
           </div>
         </div>
       )}

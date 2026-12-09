@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Play, Square, Radio, Zap, Gauge, Flame, LoaderCircle, CircleCheck, Power, ShieldAlert, Timer, Database } from 'lucide-react';
 import { api, DECISION_STYLE, money, ms, PAYMENT_LABEL, type DiyDecision, type DiyStats, type Decision, type MapView } from '@/lib/api';
 import { diySignals, SIGNAL_COLUMNS } from '@/lib/featureSignals';
-import { FeatureSignalsCard } from '@/views/FeatureSignalsCard';
+import { FlaggedTable } from '@/views/FlaggedTable';
 import { TryPanel } from '@/views/TryPanel';
 import { useLive } from '@/lib/useLive';
 import { DiyLandingPanel } from '@/views/DiyLandingPanel';
@@ -105,57 +105,6 @@ function RiskHistogram({ bins }: { bins: MapView<DiyDecision>['risk_histogram'] 
 }
 
 type FlagRow = DiyDecision;
-
-/** Flagged payments: the reasons column, and a click on a row selects its customer. */
-function FlaggedCard({ rows, ready, selected, onPick, emptyText }: { rows: FlagRow[]; ready: boolean; selected: string | null; onPick: (id: string) => void; emptyText?: string }) {
-  return (
-    <div className="xr flex flex-col overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm lg:flex-1">
-      <span className="xr-label">STEP_UP + DECLINE, last 2 min</span>
-      <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">
-        Flagged payments <span className="font-normal normal-case tracking-normal">· step-up and decline, last 2 min</span>
-      </div>
-      {/* On desktop the scroll area is absolutely positioned, so the table never sets the row height. */}
-      <div className="relative lg:min-h-[220px] lg:flex-1">
-        <div className="max-h-[420px] overflow-auto lg:absolute lg:inset-0 lg:max-h-none">
-          <table className="w-full whitespace-nowrap text-[12px]">
-            <thead className="sticky top-0 bg-neutral-50 text-left text-[11px] uppercase tracking-wide text-neutral-400">
-              <tr>
-                <th className="px-2.5 py-2 font-semibold">Time</th>
-                <th className="px-2.5 py-2 font-semibold">Customer</th>
-                <th className="px-2.5 py-2 font-semibold">Payment</th>
-                <th className="px-2.5 py-2 font-semibold">Corridor</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Amount</th>
-                <th className="px-2.5 py-2 text-right font-semibold">P(fraud)</th>
-                <th className="px-2.5 py-2 font-semibold">Reasons</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Decision</th>
-              </tr>
-            </thead>
-            <tbody className="tabular">
-              {rows.map((d) => (
-                <tr key={d.txn_id} onClick={() => onPick(d.customer_id)}
-                  className={`cursor-pointer border-t border-[var(--bank-line)] hover:bg-neutral-50${selected === d.customer_id ? ' bg-[var(--bank-soft,#f4f8fb)]' : ''}`}>
-                  <td className="px-2.5 py-1.5 text-neutral-500">{new Date(d.at).toLocaleTimeString([], { hour12: false })}</td>
-                  <td className="px-2.5 py-1.5 font-mono text-[11.5px]">{d.customer_id}</td>
-                  <td className="px-2.5 py-1.5">{PAYMENT_LABEL[d.payment_type] ?? d.payment_type}</td>
-                  <td className="px-2.5 py-1.5">{d.origin} -&gt; {d.dest}</td>
-                  <td className="px-2.5 py-1.5 text-right">{money(d.amount)}</td>
-                  <td className="px-2.5 py-1.5 text-right">{d.p !== null ? `${(d.p * 100).toFixed(1)}%` : '-'}</td>
-                  <td className="max-w-[260px] truncate px-2.5 py-1.5 text-[11px] text-neutral-500"><Reasons reasons={d.reasons} max={3} /></td>
-                  <td className="px-2.5 py-1.5 text-right">
-                    {d.decision && <span className="rounded-md px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: DECISION_STYLE[d.decision].bg, color: DECISION_STYLE[d.decision].fg }}>{DECISION_STYLE[d.decision].label}</span>}
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr><td colSpan={8} className="px-2.5 py-8 text-center text-neutral-400">{emptyText ?? (ready ? 'Start live traffic to stream payments.' : 'Warm up the DIY job, then start live traffic to stream payments.')}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function DashboardView() {
   const { live, setLive, error, toggleTraffic } = useLive(300);
@@ -326,24 +275,34 @@ export function DashboardView() {
         </Card>
       </div>
 
-      {/* The flagged table and the customer panel on the left, the latency panel on the right. Both columns stretch to the taller one. */}
+      {/* Try a payment and the selected customer's state on the left, the latency panel on the right. */}
       <div className="mt-3 grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex min-w-0 flex-col gap-3">
-          <FlaggedCard rows={flagged} ready={ready} selected={selected} onPick={setPicked} emptyText={diyStart ?? undefined} />
+          <TryPanel ready={ready} />
           <DiyCustomerPanel customerId={selected} />
         </div>
         <DiyLandingPanel diy={diy} />
       </div>
 
-      <FeatureSignalsCard
-        title="Features behind each flag"
-        sub="the per-customer state the job scored, before this payment updated it"
-        columns={SIGNAL_COLUMNS}
-        rows={flagged.map((d) => ({ txn_id: d.txn_id, at: d.at, customer_id: d.customer_id, amount: d.amount, decision: d.decision, signals: diySignals(d) }))}
-        emptyText={ready ? 'Flagged payments and their features show here.' : 'Warm up the DIY job, then start live traffic.'}
+      <FlaggedTable
+        title="Flagged payments"
+        sub="step-up and decline, last 2 min, with the state the job scored before each payment updated it · click a row for the customer"
+        lead={[
+          { label: 'Time', cell: (d) => new Date(d.at).toLocaleTimeString([], { hour12: false }), className: 'text-neutral-500' },
+          { label: 'Customer', cell: (d) => d.customer_id, className: 'font-mono text-[11.5px]' },
+          { label: 'Payment', cell: (d) => PAYMENT_LABEL[d.payment_type] ?? d.payment_type },
+          { label: 'Corridor', cell: (d) => `${d.origin} -> ${d.dest}` },
+          { label: 'Amount', right: true, cell: (d) => money(d.amount) },
+          { label: 'P(fraud)', right: true, cell: (d) => (d.p !== null ? `${(d.p * 100).toFixed(1)}%` : '-') },
+          { label: 'Reasons', cell: (d) => <Reasons reasons={d.reasons} max={2} />, className: 'max-w-[200px] truncate text-[11px] text-neutral-500' },
+        ]}
+        signalColumns={SIGNAL_COLUMNS}
+        signals={diySignals}
+        rows={flagged}
+        selected={selected}
+        onPick={setPicked}
+        emptyText={diyStart ?? (ready ? 'Start live traffic to stream payments.' : 'Warm up the DIY job, then start live traffic to stream payments.')}
       />
-
-      <TryPanel ready={ready} />
     </div>
   );
 }

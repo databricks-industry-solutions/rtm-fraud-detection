@@ -750,12 +750,14 @@ export async function tryPayment(profile: TryProfile): Promise<TryResult> {
     if (i > 0) await new Promise((r) => setTimeout(r, CARD_TEST_GAP_MS));
     const read = await withTimeout(d.lookup([c.customer_id]), FEATURES_TIMEOUT_MS, 'feature lookup').catch(() => null);
     const [scored] = await scoreAll(d, [{ payment: e, scenario: profile === 'everyday' ? 'legit' : profile === 'traveler' ? 'travel' : profile }]);
+    const features = numbers(read?.outputs[0]);
+    if (features) scored.features = features;
     e.event_time = new Date().toISOString();
     await produce([e]);
     remember(scored);
     out.push({
       txn_id: e.txn_id, amount: e.amount, payment_type: e.payment_type, origin: e.origin_country, dest: e.dest_country,
-      p: scored.p, decision: scored.decision, score_ms: scored.score_ms, error: scored.error, features: numbers(read?.outputs[0]),
+      p: scored.p, decision: scored.decision, score_ms: scored.score_ms, error: scored.error, features,
     });
   }
   return { profile, customer_id: c.customer_id, payments: out, total_ms: Date.now() - t0 };
