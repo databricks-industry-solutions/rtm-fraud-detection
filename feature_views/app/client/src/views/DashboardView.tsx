@@ -4,7 +4,7 @@ import { api, DECISION_STYLE, money, ms, PAUSED_RE, PAYMENT_LABEL, SCENARIO_LABE
 import { useLive } from '@/lib/useLive';
 import { LandingPanel } from '@/views/LandingPanel';
 import { fvSignals, SIGNAL_COLUMNS } from '@/lib/featureSignals';
-import { FeatureSignalsCard } from '@/views/FeatureSignalsCard';
+import { FlaggedTable } from '@/views/FlaggedTable';
 import { TryPanel } from '@/views/TryPanel';
 
 // Live stream: the app scores each payment on the route-optimized scorer, and this page times the Feature Views path
@@ -124,57 +124,6 @@ function FreshnessChart({ points, end }: { points: { id: string; t: number; v: n
       <text x={PAD} y={H - 3} fontSize="9.5" fill="#999">-60 s</text>
       <text x={PAD} y={10} fontSize="9.5" fill="#999">ms</text>
     </svg>
-  );
-}
-
-/** Flagged payments table: the STEP_UP and DECLINE payments of the last two minutes. */
-function FlaggedCard({ rows, ready }: { rows: Decided[]; ready: boolean }) {
-  return (
-    <div className="xr flex flex-col overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm lg:flex-1">
-      <span className="xr-label">STEP_UP + DECLINE, last 2 min</span>
-      <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">
-        Flagged payments <span className="font-normal normal-case tracking-normal">· step-up and decline, last 2 min</span>
-      </div>
-      {/* On desktop the scroll area is absolutely positioned, so the table never sets the row height. */}
-      <div className="relative lg:min-h-[220px] lg:flex-1">
-        <div className="max-h-[420px] overflow-auto lg:absolute lg:inset-0 lg:max-h-none">
-          <table className="w-full whitespace-nowrap text-[12px]">
-            <thead className="sticky top-0 bg-neutral-50 text-left text-[11px] uppercase tracking-wide text-neutral-400">
-              <tr>
-                <th className="px-2.5 py-2 font-semibold">Time</th>
-                <th className="px-2.5 py-2 font-semibold">Customer</th>
-                <th className="px-2.5 py-2 font-semibold">Payment</th>
-                <th className="px-2.5 py-2 font-semibold">Corridor</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Amount</th>
-                <th className="px-2.5 py-2 text-right font-semibold">P(fraud)</th>
-                <th className="px-2.5 py-2 text-right font-semibold">Decision</th>
-              </tr>
-            </thead>
-            <tbody className="tabular">
-              {rows.map((d) => (
-                <tr key={d.txn_id} className="border-t border-[var(--bank-line)] hover:bg-neutral-50">
-                  <td className="px-2.5 py-1.5 text-neutral-500">{new Date(d.at).toLocaleTimeString([], { hour12: false })}</td>
-                  <td className="px-2.5 py-1.5 font-mono text-[11.5px]">{d.customer_id}</td>
-                  <td className="px-2.5 py-1.5" title={d.scenario ? `Simulated scenario: ${SCENARIO_LABEL[d.scenario]}` : undefined}>
-                    {PAYMENT_LABEL[d.payment_type] ?? d.payment_type}
-                    {d.scenario && d.scenario !== 'legit' && <span className="ml-1.5 text-[10.5px] text-neutral-400">{SCENARIO_LABEL[d.scenario]}</span>}
-                  </td>
-                  <td className="px-2.5 py-1.5">{d.origin} -&gt; {d.dest}</td>
-                  <td className="px-2.5 py-1.5 text-right">{money(d.amount)}</td>
-                  <td className="px-2.5 py-1.5 text-right">{d.p !== null ? `${(d.p * 100).toFixed(1)}%` : '-'}</td>
-                  <td className="px-2.5 py-1.5 text-right">
-                    {d.decision && <span className="rounded-md px-1.5 py-0.5 text-[10.5px] font-bold" style={{ background: DECISION_STYLE[d.decision].bg, color: DECISION_STYLE[d.decision].fg }}>{DECISION_STYLE[d.decision].label}</span>}
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr><td colSpan={7} className="px-2.5 py-8 text-center text-neutral-400">{ready ? 'Start live traffic to stream payments.' : 'Warm up the pipelines, then start live traffic to stream payments.'}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -376,24 +325,38 @@ export function DashboardView() {
         </Card>
       </div>
 
-      {/* The freshness chart and the flagged table on the left, the "From payment to servable feature" panel on the right. */}
+      {/* The freshness chart and Try a payment on the left, the "From payment to servable feature" panel on the right. */}
       <div className="mt-3 grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex min-w-0 flex-col gap-3">
           {freshnessCard}
-          <FlaggedCard rows={flagged} ready={ready} />
+          <TryPanel ready={ready && !power?.paused} />
         </div>
         <LandingPanel live={live} warming={warming} />
       </div>
 
-      <FeatureSignalsCard
-        title="Features behind each flag"
-        sub="what the scorer looked up, read before the payment was published"
-        columns={SIGNAL_COLUMNS}
-        rows={flagged.map((d) => ({ txn_id: d.txn_id, at: d.at, customer_id: d.customer_id, amount: d.amount, decision: d.decision, signals: fvSignals(d) }))}
-        emptyText={ready ? 'Flagged payments and their features show here.' : 'Warm up the pipelines, then start live traffic.'}
+      <FlaggedTable
+        title="Flagged payments"
+        sub="step-up and decline, last 2 min, with the features the scorer looked up before each was published"
+        lead={[
+          { label: 'Time', cell: (d) => new Date(d.at).toLocaleTimeString([], { hour12: false }), className: 'text-neutral-500' },
+          { label: 'Customer', cell: (d) => d.customer_id, className: 'font-mono text-[11.5px]' },
+          {
+            label: 'Payment',
+            cell: (d) => (
+              <span title={d.scenario ? `Simulated scenario: ${SCENARIO_LABEL[d.scenario]}` : undefined}>
+                {PAYMENT_LABEL[d.payment_type] ?? d.payment_type}
+              </span>
+            ),
+          },
+          { label: 'Corridor', cell: (d) => `${d.origin} -> ${d.dest}` },
+          { label: 'Amount', right: true, cell: (d) => money(d.amount) },
+          { label: 'P(fraud)', right: true, cell: (d) => (d.p !== null ? `${(d.p * 100).toFixed(1)}%` : '-') },
+        ]}
+        signalColumns={SIGNAL_COLUMNS}
+        signals={fvSignals}
+        rows={flagged}
+        emptyText={ready ? 'Start live traffic to stream payments.' : 'Warm up the pipelines, then start live traffic to stream payments.'}
       />
-
-      <TryPanel ready={ready && !power?.paused} />
     </div>
   );
 }
