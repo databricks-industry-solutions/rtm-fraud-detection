@@ -221,7 +221,7 @@ export function FraudMapView() {
           sub={ds?.visible_n ? `Kafka -> Spark -> Lakebase · ${ds.visible_n} matched` : 'start traffic to measure'} xr="DIY Lakebase" />
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[1fr_330px]">
+      <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-[1fr_330px]">
         <div className="xr overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
           <span className="xr-label">Kafka -&gt; Spark Real-Time Mode -&gt; Lakebase decisions</span>
           <WorldMap view={view} />
@@ -236,10 +236,12 @@ export function FraudMapView() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-3">
+        {/* The side column matches the map's height: corridors keep room for 6 rows, live decisions fill the rest and scroll. */}
+        <div className="flex min-h-0 flex-col gap-3">
           <div className="xr overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
             <span className="xr-label">top corridors by flagged, 60 s</span>
             <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">Top risky corridors</div>
+            <div className="h-[186px]">
             {(view?.top_corridors ?? []).slice(0, 6).map((c) => (
               <div key={`${c.origin}>${c.dest}`} className="flex items-center justify-between border-b border-[var(--bank-line)] px-4 py-1.5 text-[12px]">
                 <span className="font-semibold" title={`${countryName(c.origin)} -> ${countryName(c.dest)}`}>{c.origin} -&gt; {c.dest}</span>
@@ -248,13 +250,15 @@ export function FraudMapView() {
                 </span>
               </div>
             ))}
-            {!view?.top_corridors.length && <div className="px-4 py-5 text-center text-[12px] text-neutral-400">No flagged corridors in the last 60 s.</div>}
+            {!view?.top_corridors.length && <div className="flex h-full items-center justify-center px-4 text-center text-[12px] text-neutral-400">No flagged corridors in the last 60 s.</div>}
+            </div>
           </div>
 
-          <div className="xr overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
+          <div className="xr flex flex-col overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm lg:flex-1">
             <span className="xr-label">DIY decision job</span>
             <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">Live decisions</div>
-            <div className="max-h-[262px] overflow-auto">
+            <div className="relative min-h-[200px] lg:flex-1">
+            <div className="max-h-[262px] overflow-auto lg:absolute lg:inset-0 lg:max-h-none">
               {feed.map((d) => (
                 <div key={d.txn_id} className="border-b border-[var(--bank-line)] px-4 py-1.5 text-[12px]">
                   <div className="flex items-center justify-between">
@@ -270,7 +274,8 @@ export function FraudMapView() {
                   {d.reasons.length ? <div className="truncate text-[11px] text-neutral-400"><Reasons reasons={d.reasons} /></div> : null}
                 </div>
               ))}
-              {!feed.length && <div className="px-4 py-10 text-center text-[12.5px] text-neutral-400">{diyStartingLine(live?.diy.job) ?? 'Start live traffic to see DIY decisions.'}</div>}
+              {!feed.length && <div className="flex h-full min-h-[200px] items-center justify-center px-4 text-center text-[12.5px] text-neutral-400">{diyStartingLine(live?.diy.job) ?? 'Start live traffic to see DIY decisions.'}</div>}
+            </div>
             </div>
           </div>
         </div>
