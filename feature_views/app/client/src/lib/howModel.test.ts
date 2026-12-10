@@ -1,100 +1,104 @@
 import { describe, expect, it } from 'vitest';
 import { SNIPPETS, SPECS } from './code';
-import { edgeKey, howModel, namesOf, type HowModel, type Names } from './howModel';
+import { howModel, namesOf, type HowModel, type Names } from './howModel';
 import type { AppConfig } from './api';
 
 const names: Names = { topic: 'rtm-fraud-payments-jdoe', online: 'fraudstore', scorer: 'my-scorer', fvSchema: 'cat.sch' };
 const ids = new Set(SPECS.map((s) => s.id));
+const allBoxes = (m: HowModel) => [...m.left, ...m.fsRow, m.lakehouse, ...m.right, ...m.bottom];
 
-/** Every reference a model makes must resolve inside the model (and every excerpt must exist). */
-function checkConsistent(m: HowModel) {
-  const boxes = new Set(m.boxes.map((b) => b.id));
-  expect(boxes.size, 'box ids are unique').toBe(m.boxes.length);
-  const keys = new Set(m.edges.map(edgeKey));
-  for (const e of m.edges) {
-    expect(boxes.has(e.from), `edge from ${e.from}`).toBe(true);
-    expect(boxes.has(e.to), `edge to ${e.to}`).toBe(true);
-  }
-  for (const b of m.boxes) {
-    expect(b.row, b.id).toBeGreaterThanOrEqual(0);
-    expect(b.row, b.id).toBeLessThan(m.rows);
-    expect(b.col, b.id).toBeGreaterThanOrEqual(1);
-    expect(b.col + b.span - 1, b.id).toBeLessThanOrEqual(m.cols);
-    expect(ids.has(b.code), `${b.id} -> ${b.code}`).toBe(true);
-  }
-  for (const s of m.steps) {
-    for (const id of s.boxes) expect(boxes.has(id), `${s.key} box ${id}`).toBe(true);
-    for (const k of s.edges) expect(keys.has(k), `${s.key} edge ${k}`).toBe(true);
-    for (const c of s.code) expect(ids.has(c), `${s.key} code ${c}`).toBe(true);
-    expect(s.code.length, s.key).toBeGreaterThan(0);
-  }
-  // Each box's own excerpt is offered by some step, so a click always lands on a tab that exists.
-  for (const b of m.boxes) expect(m.steps.some((s) => s.code.includes(b.code)), `${b.id} has a step`).toBe(true);
-  // A lane's boxes sit in that lane's row (the lane label is drawn above it).
-  for (const l of m.lanes) expect(l.row).toBeLessThan(m.rows);
-}
-
-/** Every string a model draws: boxes, edges, lanes, steps. Excerpts are checked separately. */
-const drawnText = (m: HowModel) => JSON.stringify({
-  boxes: m.boxes, edges: m.edges, lanes: m.lanes,
-  steps: m.steps.map((s) => ({ key: s.key, title: s.title, body: s.body })),
-});
+/** Everything the diagram draws as text: boxes, edge labels, step titles and bodies. Excerpts are checked separately. */
+const drawnText = (m: HowModel) => JSON.stringify({ boxes: allBoxes(m), edges: m.edges, steps: m.steps.map((s) => ({ t: s.t, b: s.b })) });
 
 describe('How it works model (Feature Views)', () => {
   const m = howModel(names);
 
-  it('is the Feature Views track only: no DIY text, box, lane, edge, step or excerpt', () => {
-    expect(m.boxes.some((b) => b.track === 'offline')).toBe(false);
-    expect(drawnText(m)).not.toMatch(/DIY|diy|Spark|decisions table|RTM_02/);
-    expect(m.lanes.map((l) => l.label).join(' ')).not.toMatch(/DIY/i);
-    expect(m.steps.flatMap((s) => s.code).some((c) => c.startsWith('diy') || c.startsWith('app_diy'))).toBe(false);
+  it('is the fraud console diagram without the FeatureSpec box', () => {
+    expect(m.left.map((b) => b.id)).toEqual(['stream', 'lhdata']);
+    expect(m.fsRow.map((b) => b.id)).toEqual(['ingest', 'rtm', 'lakebase']);
+    expect(m.lakehouse.id).toBe('lakehouse');
+    expect(m.right.map((b) => b.id)).toEqual(['scorer', 'train']);
+    expect(m.bottom.map((b) => b.id)).toEqual(['app']);
+    expect(drawnText(m)).not.toMatch(/FeatureSpec/);
+    expect(m.steps.flatMap((s) => s.code)).not.toContain('feature_spec');
+    // Lakebase feeds Model Serving directly
+    expect(m.edges.some((e) => e.f === 'lakebase' && e.t === 'scorer')).toBe(true);
   });
 
-  it('has the walkthrough in order: score and publish, streaming, batch, lookup, training', () => {
-    expect(m.steps.map((s) => s.key)).toEqual(['fv_score', 'fv_stream', 'fv_features', 'fv_serve', 'fv_train']);
-    expect(m.steps[0].code).toEqual(expect.arrayContaining(['app_score', 'app_produce']));
-    expect(m.steps[1].code).toEqual(expect.arrayContaining(['stream', 'streaming_features']));
-    expect(m.steps[2].code).toEqual(expect.arrayContaining(['batch_features', 'materialize']));
-    expect(m.steps[3].code).toEqual(expect.arrayContaining(['endpoints', 'udf', 'batch_features']));
-    expect(m.steps[3].code).not.toContain('feature_spec'); // Model Serving looks features up itself
+  it('describes batch as final values and Sawtooth as partial aggregates, and backfills as streaming', () => {
+    expect(m.steps[2].b).toContain('batch features as final values, Sawtooth features as daily partial aggregates');
+    expect(m.steps[2].b).not.toContain('pre-aggregated');
+    expect(m.steps[1].b).toContain('streaming backfills');
+    expect(m.steps[1].b).not.toContain('online store backfills');
+  });
+
+  it('names the steps by what they do, in order', () => {
+    expect(m.steps.map((s) => s.t)).toEqual([
+      '1 · Publish stream data', '2 · Process streaming', '3 · Process batch', '4 · Inference-time lookup', '5 · Train a model',
+    ]);
+    expect(m.steps[0].code).toEqual(['app_produce', 'app_generate']);
+    expect(m.steps[1].code[0]).toBe('streaming_features');
+    expect(m.steps[2].code[0]).toBe('batch_features');
+    expect(m.steps[3].code).toEqual(['udf', 'endpoints', 'app_score', 'app_score_request', 'app_query']);
+    // step 1 is publishing only: Kafka lit, no scoring arrow
+    expect(m.edges.filter((e) => e.steps.includes(1))).toEqual([]);
+    expect([...m.left, ...m.fsRow, m.lakehouse, ...m.right, ...m.bottom].filter((b) => b.s.includes(1)).map((b) => b.id)).toEqual(['stream']);
     expect(m.steps[4].code).toEqual(['training_set']);
   });
 
-  it('is internally consistent', () => checkConsistent(m));
+  it('is internally consistent', () => {
+    const boxes = allBoxes(m);
+    const idsInModel = new Set(boxes.map((b) => b.id));
+    expect(idsInModel.size, 'box ids are unique').toBe(boxes.length);
+    const n = m.steps.length;
+    for (const b of boxes) {
+      expect(ids.has(m.boxCode[b.id]), `${b.id} -> ${m.boxCode[b.id]}`).toBe(true);
+      // a click on a box lands on a step that offers its excerpt
+      expect(m.steps.some((s) => s.code.includes(m.boxCode[b.id])), `${b.id} has a step`).toBe(true);
+      for (const s of b.s) expect(s >= 1 && s <= n, `${b.id} step ${s}`).toBe(true);
+    }
+    for (const e of m.edges) {
+      expect(idsInModel.has(e.f), `edge from ${e.f}`).toBe(true);
+      expect(idsInModel.has(e.t), `edge to ${e.t}`).toBe(true);
+      expect(e.steps.length, `${e.f}>${e.t} is drawn`).toBeGreaterThan(0);
+      for (const s of e.steps) {
+        // both ends are lit in every step that draws the edge
+        for (const id of [e.f, e.t]) expect(boxes.find((b) => b.id === id)!.s, `${e.f}>${e.t} lights ${id} in step ${s}`).toContain(s);
+      }
+    }
+    for (const s of m.steps) {
+      expect(s.code.length, s.t).toBeGreaterThan(0);
+      for (const c of s.code) expect(ids.has(c), `${s.t} code ${c}`).toBe(true);
+    }
+  });
 
-  it('shows no DIY text in the code excerpts its steps offer', () => {
+  it('is the Feature Views track only: no DIY text or excerpt', () => {
+    expect(drawnText(m)).not.toMatch(/DIY|diy|Spark|decisions table|RTM_02/);
     for (const id of new Set(m.steps.flatMap((s) => s.code))) {
       const snippet = SNIPPETS.find((s) => s.id === id)!;
       expect(snippet.html.replace(/<[^>]+>/g, ''), id).not.toMatch(/DIY|diy|RTM_02|Spark/);
     }
   });
 
-  it('keeps the bus as the one shared box, and the console sits on the Feature Views lane', () => {
-    expect(m.boxes.find((b) => b.id === 'kafka')?.bus).toBe(true);
-    expect(m.boxes.find((b) => b.id === 'fvconsole')?.row).toBe(1);
+  it('shows what a streaming Feature View is: source, entity, time column and window', () => {
+    const text = SNIPPETS.find((s) => s.id === 'streaming_features')!.html.replace(/<[^>]+>/g, '');
+    for (const part of ['StreamSource', 'entity=', 'timeseries_column=', 'RollingWindow', 'SawtoothWindow']) expect(text).toContain(part);
   });
 
-  it('names the live topic, store, endpoint and schema, and nothing hardcoded', () => {
+  it('trains point in time on batch and streaming, never out of time', () => {
+    expect(m.right.find((b) => b.id === 'train')!.span).toMatch(/point in time · batch \+ streaming/);
+    expect(m.edges.some((e) => e.f === 'lakehouse' && e.t === 'train')).toBe(true);
+    expect(drawnText(m)).not.toMatch(/[Oo]ut[- ]of[- ]time/);
+  });
+
+  it('names the live topic, store and endpoint, and nothing hardcoded', () => {
     const text = JSON.stringify(m);
     expect(text).toContain('rtm-fraud-payments-jdoe');
     expect(text).toContain('fraudstore');
     expect(text).toContain('my-scorer');
-    expect(text).toContain('cat.sch');
     expect(text).not.toContain('fins-payment-events');
     expect(text).not.toContain('fraudfv');
     expect(text).not.toContain('fraud-scorer-realtime');
-  });
-
-  it('trains point in time on batch and streaming history', () => {
-    const train = m.steps[4];
-    expect(train.title).toMatch(/Train/);
-    expect(train.edges).toEqual(expect.arrayContaining(['batchfv>trainfv', 'ingest>trainfv']));
-    expect(drawnText(m)).not.toMatch(/[Oo]ut-of-time/);
-  });
-
-  it('has the online lane and the offline lane', () => {
-    expect(m.rows).toBe(3);
-    expect(m.lanes.map((l) => l.row)).toEqual([1, 2]);
   });
 });
 
@@ -105,5 +109,6 @@ describe('names from the live config', () => {
     };
     expect(namesOf(c)).toEqual({ topic: 'topic-x', online: 'store-x', scorer: 'scorer-x', fvSchema: 'cat.sch' });
     expect(namesOf(null).topic).toBe('the payments topic');
+    expect(howModel(namesOf(null)).fsRow.find((b) => b.id === 'lakebase')!.span).toBe('online store');
   });
 });

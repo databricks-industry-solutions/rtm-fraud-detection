@@ -66,7 +66,7 @@ export const SPECS: Spec[] = [
   { id: 'batch_features', label: 'Batch Feature Views', file: FV('part1_batch/02_define_feature_views.py') },
   { id: 'materialize', label: 'Materialize', file: FV('part1_batch/03_materialize_features.py') },
   { id: 'stream', label: 'Kafka Stream', file: FV('part2_realtime/08_streaming_feature_views.py') },
-  { id: 'streaming_features', label: 'Rolling + Sawtooth', file: FV('part2_realtime/08_streaming_feature_views.py') },
+  { id: 'streaming_features', label: 'Streaming Feature Views', file: FV('part2_realtime/08_streaming_feature_views.py') },
   { id: 'training_set', label: 'Training set', file: FV('part1_batch/04_train_scorer.py') },
   { id: 'feature_spec', label: 'FeatureSpec', file: FV('part2_realtime/09_realtime_serving.py') },
   { id: 'udf', label: 'CustomUDF', file: FV('part2_realtime/08b_udf_features.py') },
@@ -74,7 +74,7 @@ export const SPECS: Spec[] = [
   // The console (feature_views/app/server)
   { id: 'app_generate', label: 'Payment generator', file: STREAM },
   { id: 'app_produce', label: 'Kafka producer', file: STREAM },
-  { id: 'app_score', label: 'Score, then produce', file: STREAM },
+  { id: 'app_score', label: 'Score, then publish', file: STREAM },
   { id: 'app_score_request', label: 'Scorer request', file: SERVER },
   { id: 'app_query', label: 'Data-plane query', file: SERVER },
   { id: 'app_freshness', label: 'Freshness per event', file: STREAM },
