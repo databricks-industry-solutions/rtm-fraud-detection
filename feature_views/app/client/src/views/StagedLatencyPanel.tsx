@@ -108,7 +108,7 @@ export function StagedLatencyPanel(p: StagedLatencyPanelProps) {
 
       {/* The last few payments */}
       <div className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">{p.recentHeading}</div>
-      <div className="mt-1 flex flex-1 flex-col gap-1.5">
+      <div className="mt-1 flex min-h-[172px] flex-1 flex-col gap-1.5">{/* room for 8 rows, so the panel does not grow when data arrives */}
         {p.rows.map((r) => (
           <div key={r.key} className={`tabular grid grid-cols-[64px_1fr_56px] items-center gap-2 text-[11px] ${r.flash ? 'fc-flash' : ''}`}>
             <span className="text-neutral-400">{new Date(r.at).toLocaleTimeString([], { hour12: false })}</span>

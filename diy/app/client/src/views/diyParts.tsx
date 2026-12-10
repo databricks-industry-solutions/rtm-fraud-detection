@@ -61,12 +61,13 @@ export function DiyCustomerPanel({ customerId }: { customerId: string | null }) 
     </div>
   );
   return (
-    <div className="xr flex flex-col overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm">
+    <div className="xr flex flex-col overflow-hidden rounded-2xl border border-[var(--bank-line)] bg-white shadow-sm lg:flex-1">
       <span className="xr-label">customer_state · DIY Lakebase</span>
       <div className="border-b border-[var(--bank-line)] px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-neutral-400">
         Customer {customerId ? <span className="font-mono normal-case tracking-normal text-neutral-600">{customerId}</span> : null}
       </div>
-      <div className="px-4 py-3">
+      {/* Fixed height for the 7 state rows, so the panel is the same size empty or filled. */}
+      <div className="min-h-[206px] px-4 py-3">
         {!customerId && <div className="text-[12.5px] text-neutral-400">Select a flagged payment to see that customer&apos;s DIY state.</div>}
         {customerId && current?.status === 'waiting' && <div className="text-[12px] text-amber-700">{current.detail}</div>}
         {customerId && current?.status === 'ok' && !st && <div className="text-[12px] text-neutral-400">No customer_state row yet for this customer.</div>}
@@ -84,7 +85,9 @@ export function DiyCustomerPanel({ customerId }: { customerId: string | null }) 
         )}
       </div>
       <div className="border-t border-[var(--bank-line)] px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Recent DIY decisions</div>
-      <div className="max-h-[220px] overflow-auto">
+      {/* On desktop the list scrolls inside the space left, so the panel never sets the row height. */}
+      <div className="relative min-h-[96px] lg:flex-1">
+      <div className="max-h-[220px] overflow-auto lg:absolute lg:inset-0 lg:max-h-none">
         {(current?.recent ?? []).slice(0, 8).map((d) => (
           <div key={d.txn_id} className="border-t border-[var(--bank-line)] px-4 py-1.5 text-[11.5px]">
             <div className="flex items-center justify-between">
@@ -98,6 +101,7 @@ export function DiyCustomerPanel({ customerId }: { customerId: string | null }) 
           </div>
         ))}
         {customerId && current && !current.recent.length && <div className="px-4 py-4 text-[12px] text-neutral-400">No decisions for this customer in the last 2 min.</div>}
+      </div>
       </div>
     </div>
   );
