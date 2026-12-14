@@ -135,6 +135,13 @@ def create_or_update_route_optimized(w, name, served_entity, tags=None, timeout_
                                "route_optimized cannot be added to an existing endpoint.")
         current = list((ep.config.served_entities if ep.config else None)
                        or (ep.pending_config.served_entities if ep.pending_config else None) or [])
+        # Tags are set only at create, so an endpoint created before a tag existed (e.g. RemoveAfter) never gets it.
+        # Add the missing keys; keep values already set, such as a later RemoveAfter someone chose by hand.
+        have = {t.key for t in (ep.tags or [])}
+        missing = [EndpointTag(key=k, value=v) for k, v in (tags or {}).items() if k not in have]
+        if missing:
+            w.serving_endpoints.patch(name=name, add_tags=missing)
+            print(f"{name}: added tags {[t.key for t in missing]}")
         ready = str(ep.state.ready).split(".")[-1] if ep.state else "UNKNOWN"
         if _same_entity(current, served_entity) and ready == "READY":
             print(f"{name}: served entity already current; skipping redundant image rebuild")
