@@ -76,28 +76,6 @@ The console needs the Part 2 endpoints, so deploy it after `fraud_end_to_end`. T
 pipelines, online store). In the console, **Warm up** starts the streaming pipelines (under a minute when warm), then
 **Start traffic**; **Turn off** (or 20 idle minutes) stops them.
 
-### Shared FE demo workspaces (cleanup policy)
-
-Shared Field Engineering workspaces such as e2-demo-field-eng run a nightly cleanup
-([go/fe-workspace-policy](https://docs.google.com/document/d/1Gwi-qxlsbchvJJ2E_N4ImoUYNDQ-AqMbcPn455M9nTg)) that
-breaks this demo between sessions unless the resources are tagged or exempted:
-
-| Resource | Cleanup rule | What keeps it |
-|---|---|---|
-| SQL warehouse (`warehouse_id`) | Deleted after 24 hours with no queries, whatever its tags | A warehouse with a cleanup exception, or a shared one that is never deleted |
-| Serving endpoints | Deleted 14 days after creation without a `RemoveAfter` tag | `RemoveAfter` from `remove_after`, added on create and, since this change, on re-runs |
-| Jobs and pipelines | Untagged jobs deleted after 30 days | `RemoveAfter` preset in `databricks.yml` |
-| Databricks App | Stopped 3 days after its last update, deleted after 7 days stopped | A cleanup exception on the app URL |
-| Lakebase online store project | Deleted 30 days after creation, whatever its tags | A cleanup exception on the project ID |
-
-Exceptions are pull requests to the `*_exceptions.json` files in the internal `databricks-field-eng/fe-infra-management`
-repo. A deleted warehouse shows in the console as `SQL 404` on the customers query, and **Start traffic** fails with
-"No customers to generate payments for". Point the app at a live warehouse (redeploy with `--var warehouse_id=<id>`)
-and restart it.
-
-The e2-demo-field-eng `prod` deployment uses warehouse `rtm-fraud-console` (`ba112d5417da218c`), so pass
-`--var warehouse_id=ba112d5417da218c` on its deploys. Its predecessor was deleted on 2026-12-11.
-
 ## Measured latency
 
 Dev workspace, serverless, live console traffic at 20 payments/s:
