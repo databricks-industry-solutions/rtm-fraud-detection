@@ -90,7 +90,7 @@ if MODEL_EP not in {e.name for e in w.serving_endpoints.list()}:
         pass                                 # created concurrently: rolled below like any existing one
 
 # New or existing: refuse a non-optimized endpoint, roll to a new Champion version if needed, wait for READY.
-ro_query.create_or_update_route_optimized(w, MODEL_EP, served)
+ro_query.create_or_update_route_optimized(w, MODEL_EP, served, tags=fc.tags("fraud-fv"))
 ep = w.serving_endpoints.get(MODEL_EP)
 assert ep.route_optimized, f"{MODEL_EP} created WITHOUT route optimization: delete and recreate"
 assert all(e.scale_to_zero_enabled for e in ep.config.served_entities), f"{MODEL_EP}: scale-to-zero off"
