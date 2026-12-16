@@ -22,6 +22,7 @@ resources:
         - {name: SCORER_ENDPOINT, value: "${var.scorer_realtime_endpoint}"}
         - {name: FEATURE_ENDPOINT, value: "${var.feature_serving_endpoint}"}
         - {name: LAKEBASE_ENDPOINT, value: "projects/${var.online_store_name}/branches/production/endpoints/primary"}
+        - {name: GUARD_JOB_ID, value: "${resources.jobs.fv_sawtooth_partitions.id}"}
       user_api_scopes: [sql, serving.serving-endpoints]
       resources:
       - name: sql-warehouse
