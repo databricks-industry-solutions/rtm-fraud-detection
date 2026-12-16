@@ -50,7 +50,10 @@ variables:
     description: Payments topic (contracts/payment_event.schema.json; key = customer_id)
     default: rtm-fraud-payments-${workspace.current_user.short_name}
   warehouse_id:
-    description: SQL warehouse the console uses to load customers for its payment generator
+    description: >-
+      Optional SQL warehouse. The console reads its customer pool from a file the data notebooks write to the
+      artifacts volume; the warehouse is only a fallback when that file is missing (grant the app CAN_USE on it).
+    default: ""
   app_name:
     description: Feature Views console app name (lowercase letters, digits, hyphens; max 30 characters)
     default: rtm-fraud-fv-${workspace.current_user.domain_friendly_name}

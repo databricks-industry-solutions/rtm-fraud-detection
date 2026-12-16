@@ -55,7 +55,8 @@ registered `@champion` in Unity Catalog (`02_ml_lakebase`).
 - **Network reachability from classic compute to the brokers:** same or peered VPC, or a security-group rule for the
   workspace's classic egress IP on public MSK.
 - Permission to create a Lakebase project (`lakebase_project`, created if missing; scales to zero).
-- A SQL warehouse for the console (`warehouse_id`). Databricks CLI v0.270+.
+- Databricks CLI v0.270+. No SQL warehouse: the console reads its customer pool from `console_customers.json` in the
+  `artifacts` volume, which `00_reference_data` writes (`warehouse_id` is an optional fallback).
 
 Cluster settings (the bundle jobs set them for you):
 
@@ -70,13 +71,13 @@ Cluster settings (the bundle jobs set them for you):
 
 ```bash
 cd diy
-databricks bundle deploy -t dev -p <profile> --var warehouse_id=<id> \
+databricks bundle deploy -t dev -p <profile> \
   --var catalog=<catalog> --var schema=<schema> \
   --var kafka_connection=<uc-kafka-connection> --var service_credential=<uc-service-credential>
 
 databricks bundle run rtm_fraud_diy -t dev -p <profile> --var ...      # quick start -> 01 -> 02 (trains the model)
 
-../scripts/deploy_app.sh diy -t dev -p <profile> --var warehouse_id=<id> --var ...   # build + deploy the console
+../scripts/deploy_app.sh diy -t dev -p <profile> --var ...   # build + deploy the console
 uv run --with "databricks-sdk>=0.70" --with "psycopg[binary]" ../scripts/grant_app_access.py --profile <profile> \
   --app-name <app> --catalog <catalog> --schema <schema> --kafka-connection <conn> --service-credential <cred> \
   --lakebase-project rtm-fraud --job-id <rtm_fraud_diy_service job id>
@@ -126,7 +127,7 @@ Tuning that mattered (set in `notebooks/resources/00_config.py`):
 | `kafka_connection` / `service_credential` | `msk_kafka` | UC Kafka connection and its credential |
 | `kafka_topic` | `rtm-fraud-payments-<user>` | Payments topic |
 | `lakebase_project` | `rtm-fraud` | Lakebase project for the managed sink |
-| `warehouse_id` | (required) | SQL warehouse for the console |
+| `warehouse_id` | (empty) | Optional SQL warehouse, only used if the customer pool file is missing |
 | `app_name` | `rtm-fraud-diy-<user>` (prod: `rtm-fraud-diy-console`) | Console app name |
 | `spark_version` / `node_type_id` / `num_workers` | `19.x-scala2.13` / `i3.xlarge` / `6` | Classic RTM cluster |
 

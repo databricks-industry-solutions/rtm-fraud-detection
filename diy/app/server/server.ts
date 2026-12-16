@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Application } from 'express';
-import { createApp, analytics, server } from '@databricks/appkit';
+import { createApp, server } from '@databricks/appkit';
 import {
   knownCustomers, startStream, startTraffic, stats, stopTraffic, trafficState, tryPayment, TRY_PROFILES, type Customer, type TryProfile,
 } from './stream.js';
+import { defaultCustomersFile, parseCustomersFile, readCustomersFile } from './customersFile.js';
 import { mockCustomers, mockDiyFeed, mockDiyHeartbeat, mockDiyReady, mockJobApi, mockProduce } from './mock.js';
 import { customerState, diyError, diyLanding, diyStats, diyStatus, diyView, serviceHeartbeat, startDiy, windowRows } from './diy.js';
 import {
@@ -26,6 +27,7 @@ const HOST = (() => {
   if (h && !/^https?:\/\//i.test(h)) h = `https://${h}`;
   return h;
 })();
+// Optional: the customer pool is read from CUSTOMERS_FILE; the SQL warehouse is only a fallback when it is missing.
 const WAREHOUSE_ID = process.env.DATABRICKS_WAREHOUSE_ID ?? '';
 const CATALOG = process.env.CATALOG ?? 'fins_industry_solutions';
 const SCHEMA = process.env.SCHEMA ?? 'fraud';
@@ -138,12 +140,13 @@ async function queryRows(statement: string, token: string): Promise<Record<strin
 const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 const FQ = `\`${CATALOG}\`.\`${SCHEMA}\``;
 
-// Real customers for the generator: one small warehouse query at startup, cached for the life of the process.
+// Real customers for the generator: the pool file in the artifacts volume (or a warehouse query), cached for the life of the process.
 // The newest account per customer gives the event its account_id; without the accounts table, customers alone.
 // Every customer, so live legit traffic stays as sparse per customer as the training history (about 0.4 payments
 // per customer per day). A 3,000-customer pool at 25 payments/s gave each customer a payment every 2 minutes,
 // which the velocity features read as card testing and declined most legit payments.
 const CUSTOMER_POOL = 100_000;
+const CUSTOMERS_FILE = process.env.CUSTOMERS_FILE || defaultCustomersFile(CATALOG, SCHEMA);
 let customersCache: Promise<Customer[]> | null = null;
 function loadCustomers(): Promise<Customer[]> {
   if (MOCK) return mockCustomers();
@@ -153,6 +156,22 @@ function loadCustomers(): Promise<Customer[]> {
       customer_id: str(r.customer_id), home_country: (str(r.home_country) || 'US').toUpperCase(),
       account_id: str(r.account_id) || undefined,
     }));
+    // 1. The pool file the data notebooks write to the artifacts volume (no SQL warehouse needed).
+    try {
+      const text = await readCustomersFile(HOST, token, CUSTOMERS_FILE);
+      const pool = text ? parseCustomersFile(text, CUSTOMER_POOL) : [];
+      if (pool.length) {
+        console.log(`[customers] ${pool.length} customers from ${CUSTOMERS_FILE}`);
+        return pool;
+      }
+      console.warn(`[customers] no customer file at ${CUSTOMERS_FILE}${WAREHOUSE_ID ? ': reading the customers table instead' : ''}`);
+    } catch (e) {
+      console.warn('[customers] could not read the customer file:', String(e).slice(0, 200));
+    }
+    // 2. Fallback: the customers table through a SQL warehouse, when one is configured.
+    if (!WAREHOUSE_ID) {
+      throw new Error(`No customer file at ${CUSTOMERS_FILE} and no SQL warehouse configured: run 01_rules_kafka or 02_ml_lakebase first (it writes the file), or set warehouse_id.`);
+    }
     try {
       return toCustomers(await queryRows(
         `SELECT c.customer_id, c.home_country, max_by(a.account_id, a.opened_at) AS account_id
@@ -399,7 +418,7 @@ if (MOCK) {
   startMockServer().catch(console.error);
 } else {
   createApp({
-    plugins: [analytics(), server()],
+    plugins: [server()], // no analytics plugin: it requires a SQL warehouse, and the console reads its customers from a volume file
     onPluginsReady(appkit) {
       appkit.server.extend(routes);
       startBackground();

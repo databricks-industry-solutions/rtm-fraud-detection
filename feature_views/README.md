@@ -54,7 +54,9 @@ the customer's features as they stood before that payment; the payment then upda
   do not support default storage).
 - A Kafka cluster with a Unity Catalog **Kafka connection** and **service credential** (the code uses Amazon MSK + IAM);
   serverless must reach the brokers.
-- Permission to create a Lakebase online store, serving endpoints and Databricks Apps; a SQL warehouse (`warehouse_id`).
+- Permission to create a Lakebase online store, serving endpoints and Databricks Apps. No SQL warehouse: the console
+  reads its customer pool from `console_customers.json` in the `artifacts` volume, which Part 1 (`01_generate_data`)
+  writes (`warehouse_id` is an optional fallback).
 - Optional: a dedicated query service principal in secret scope `query_sp_scope` (`sp_client_id`, `sp_client_secret`)
   for route-optimized queries from notebooks and the serving benchmark. Without it those steps are skipped, and the
   console mints its endpoint tokens with its own service principal.
@@ -63,13 +65,13 @@ the customer's features as they stood before that payment; the payment then upda
 
 ```bash
 cd feature_views
-databricks bundle deploy -t dev -p <profile> --var warehouse_id=<id> \
+databricks bundle deploy -t dev -p <profile> \
   --var catalog=<catalog> --var schema=<schema> \
   --var kafka_connection=<uc-kafka-connection> --var service_credential=<uc-service-credential>
 
 databricks bundle run fraud_end_to_end -t dev -p <profile> --var ...    # Part 1 then Part 2 (about 1-2 hours)
 
-../scripts/deploy_app.sh feature_views -t dev -p <profile> --var warehouse_id=<id> --var ...  # console
+../scripts/deploy_app.sh feature_views -t dev -p <profile> --var ...  # console
 ```
 
 The console needs the Part 2 endpoints, so deploy it after `fraud_end_to_end`. Then rerun Part 2's `kafka_topic` and
@@ -114,7 +116,7 @@ Dev workspace, serverless, live console traffic at 20 payments/s:
 | `scorer_online_endpoint` / `scorer_realtime_endpoint` | `rtm-fraud-fv-scorer-online` / `-realtime` | Part 1 / Part 2 scorers |
 | `feature_serving_endpoint` | `rtm-fraud-fv-customer-features` | Feature Serving endpoint |
 | `query_sp_scope` | `rtm_fraud_fv` | Optional dedicated query service principal |
-| `warehouse_id` | (required) | SQL warehouse for the console |
+| `warehouse_id` | (empty) | Optional SQL warehouse, only used if the customer pool file is missing |
 | `app_name` | `rtm-fraud-fv-<user>` (prod: `rtm-fraud-fv-console`) | Console app name |
 
 ## Preview features

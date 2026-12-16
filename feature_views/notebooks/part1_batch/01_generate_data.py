@@ -441,6 +441,25 @@ history = tx.select(
 history.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(f"{catalog}.{schema}.{fc.HISTORY}")
 
 # COMMAND ----------
+# MAGIC %md ## Customer pool for the console
+
+# COMMAND ----------
+# Customer pool for the console's payment generator, so the console needs no SQL warehouse to load it
+# (customer_id, home_country, account_id; one JSON object per line).
+import os
+
+spark.sql(f"CREATE VOLUME IF NOT EXISTS `{catalog}`.`{schema}`.artifacts")
+CONSOLE_CUSTOMERS_FILE = f"/Volumes/{catalog}/{schema}/artifacts/console_customers.json"
+_acct = spark.catalog.tableExists(f"{catalog}.{schema}.accounts")
+_pool = spark.sql(f"""
+    SELECT c.customer_id, c.home_country, {'max_by(a.account_id, a.opened_at)' if _acct else 'CAST(NULL AS STRING)'} AS account_id
+    FROM `{catalog}`.`{schema}`.customers c
+    {f'LEFT JOIN `{catalog}`.`{schema}`.accounts a ON a.customer_id = c.customer_id' if _acct else ''}
+    GROUP BY c.customer_id, c.home_country ORDER BY xxhash64(c.customer_id) LIMIT 100000""").toPandas()
+_pool.to_json(CONSOLE_CUSTOMERS_FILE, orient="records", lines=True)
+print(f"Wrote {len(_pool):,} customers to {CONSOLE_CUSTOMERS_FILE} for the console.")
+
+# COMMAND ----------
 # MAGIC %md ## Verify
 
 # COMMAND ----------

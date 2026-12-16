@@ -51,7 +51,10 @@ variables:
     description: Lakebase Autoscaling project the managed sink writes to (created if missing)
     default: rtm-fraud
   warehouse_id:
-    description: SQL warehouse the console uses to load customers for its payment generator
+    description: >-
+      Optional SQL warehouse. The console reads its customer pool from a file the data notebooks write to the
+      artifacts volume; the warehouse is only a fallback when that file is missing (grant the app CAN_USE on it).
+    default: ""
   app_name:
     description: DIY console app name (lowercase letters, digits, hyphens; max 30 characters)
     default: rtm-fraud-diy-${workspace.current_user.domain_friendly_name}

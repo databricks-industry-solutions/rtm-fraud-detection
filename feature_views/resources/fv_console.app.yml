@@ -11,7 +11,7 @@ resources:
       config:
         command: [npm, run, start]
         env:
-        - {name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse}
+        - {name: DATABRICKS_WAREHOUSE_ID, value: "${var.warehouse_id}"}  # optional fallback for the customer pool
         - {name: CATALOG, value: "${var.catalog}"}
         - {name: SCHEMA, value: "${var.schema}"}
         - {name: KAFKA_CONNECTION, value: "${var.kafka_connection}"}
@@ -25,8 +25,6 @@ resources:
         - {name: GUARD_JOB_ID, value: "${resources.jobs.fv_sawtooth_partitions.id}"}
       user_api_scopes: [sql, serving.serving-endpoints]
       resources:
-      - name: sql-warehouse
-        sql_warehouse: {id: "${var.warehouse_id}", permission: CAN_USE}
       - name: scorer-endpoint
         serving_endpoint: {name: "${var.scorer_realtime_endpoint}", permission: CAN_QUERY}
       - name: feature-endpoint

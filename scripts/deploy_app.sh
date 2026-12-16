@@ -5,7 +5,7 @@
 # app then exits with "Warehouse ID not found". This script reads the resolved app config from `bundle summary` and
 # passes it to the Apps API explicitly.
 #
-# Usage: scripts/deploy_app.sh <diy|feature_views> -t dev|prod -p <profile> --var warehouse_id=<id> [--var ...]
+# Usage: scripts/deploy_app.sh <diy|feature_views> -t dev|prod -p <profile> [--var ...]
 set -euo pipefail
 
 TRACK="${1:?usage: deploy_app.sh <diy|feature_views> -t <target> -p <profile> [--var ...]}"; shift
