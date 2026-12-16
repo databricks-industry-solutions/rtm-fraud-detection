@@ -12,7 +12,7 @@ resources:
       config:
         command: [npm, run, start]
         env:
-          - { name: DATABRICKS_WAREHOUSE_ID, value_from: sql-warehouse }
+          - { name: DATABRICKS_WAREHOUSE_ID, value: "${var.warehouse_id}" }  # optional fallback for the customer pool
           - { name: CATALOG, value: "${var.catalog}" }
           - { name: SCHEMA, value: "${var.schema}" }
           - { name: KAFKA_CONNECTION, value: "${var.kafka_connection}" }
@@ -25,6 +25,3 @@ resources:
           - { name: FILES_PATH, value: "${workspace.file_path}" }
           - { name: AUTO_OFF_IDLE_MIN, value: "20" }
       user_api_scopes: [sql]
-      resources:
-        - name: sql-warehouse
-          sql_warehouse: { id: "${var.warehouse_id}", permission: CAN_USE }

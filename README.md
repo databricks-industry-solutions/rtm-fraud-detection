@@ -47,15 +47,16 @@ has its own notebooks, bundle and fraud console app.
    deployed on its own:
 
    ```bash
-   cd diy            && databricks bundle deploy -t dev -p <profile> --var warehouse_id=<id> --var ...
-   cd feature_views  && databricks bundle deploy -t dev -p <profile> --var warehouse_id=<id> --var ...
+   cd diy            && databricks bundle deploy -t dev -p <profile> --var ...
+   cd feature_views  && databricks bundle deploy -t dev -p <profile> --var ...
    ```
 
 Both tracks use the same variable names and defaults (catalog, schema, Kafka connection, topic), so you can deploy both
 against the same topic and compare them with `getting_started/compare_tracks_benchmark`.
 
 Common prerequisites: a Unity Catalog workspace, a Kafka cluster with a Unity Catalog Kafka connection and service
-credential (the code uses Amazon MSK with IAM), Lakebase, and a SQL warehouse for the console. All data is synthetic.
+credential (the code uses Amazon MSK with IAM), and Lakebase. No SQL warehouse is needed: the consoles read their customer pool from a file the data notebooks
+write to a Unity Catalog volume. All data is synthetic.
 
 ## Cleanup
 

@@ -6,7 +6,8 @@
 
 Grants (idempotent):
   - CAN_MANAGE_RUN on the DIY scoring service job (Warm up / Turn off)
-  - USE CATALOG, USE SCHEMA, SELECT on <catalog>.<schema> (the app loads customers for its payment generator)
+  - USE CATALOG, USE SCHEMA, SELECT, READ VOLUME on <catalog>.<schema> (the app loads its customer pool from the
+    artifacts volume)
   - USE CONNECTION on the Kafka connection and ACCESS on the service credential (the app produces payments)
   - a Postgres role in the DIY Lakebase project with SELECT on rtm_diy (now and for tables the sink creates later)
 """
@@ -56,7 +57,8 @@ def main() -> None:
             print(f"  {'ALREADY EFFECTIVE' if ok else 'FAILED'}: {label} ({type(e).__name__}: {str(e)[:120]})")
 
     grant("catalog", args.catalog, uc.Privilege.USE_CATALOG)
-    grant("schema", f"{args.catalog}.{args.schema}", uc.Privilege.USE_SCHEMA, uc.Privilege.SELECT)
+    # READ VOLUME: the console reads its customer pool from the artifacts volume (no SQL warehouse needed).
+    grant("schema", f"{args.catalog}.{args.schema}", uc.Privilege.USE_SCHEMA, uc.Privilege.SELECT, uc.Privilege.READ_VOLUME)
     grant("connection", args.kafka_connection, uc.Privilege.USE_CONNECTION)
     grant("credential", args.service_credential, uc.Privilege.ACCESS)
 

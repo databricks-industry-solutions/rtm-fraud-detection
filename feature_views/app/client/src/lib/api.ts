@@ -87,6 +87,9 @@ export interface PipelineStatus {
   error: string | null;
 }
 
+/** The Sawtooth day-partition guard job's last start (server/guard.ts). */
+export interface GuardStatus { job_id: number | null; run_id: number | null; started_at: number | null; error: string | null }
+
 export interface Live {
   server_ms: number;
   cursor: number;
@@ -107,6 +110,7 @@ export interface Live {
   pipelines: PipelineStatus;
   serving: { status: 'WARMING' | 'READY' | 'ERROR'; at: number | null; error: string | null };
   power?: PowerStatus;
+  guard?: GuardStatus; // Sawtooth partition guard, started by Warm up
   pipeline_times_error: string | null;
   sample_customers: string[];
 }

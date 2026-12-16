@@ -279,9 +279,10 @@ if app_sp:
         lakebase = f"CAN_MANAGE on Lakebase project {osn}"
     except Exception as e:
         lakebase = f"no Lakebase grant ({type(e).__name__})"
-    # The app reads customer ids through the SQL warehouse.
+    # The app reads its customer pool from the artifacts volume (a SQL warehouse is only an optional fallback).
     spark.sql(f"GRANT USE CATALOG ON CATALOG `{catalog}` TO `{app_sp}`")
-    spark.sql(f"GRANT USE SCHEMA, SELECT ON SCHEMA `{catalog}`.`{schema}` TO `{app_sp}`")
+    # READ VOLUME: the app reads its customer pool from the artifacts volume (no SQL warehouse needed).
+    spark.sql(f"GRANT USE SCHEMA, SELECT, READ VOLUME ON SCHEMA `{catalog}`.`{schema}` TO `{app_sp}`")
     # Warm up and the freshness panel connect to the online store's Postgres as the app: give its service
     # principal a Postgres role (no superuser) with SELECT on the online tables.
     branch = f"projects/{osn}/branches/production"

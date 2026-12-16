@@ -56,7 +56,7 @@
 # MAGIC - A Unity Catalog workspace (classic compute for DIY; serverless for Feature Views).
 # MAGIC - A Kafka cluster with a Unity Catalog **Kafka connection** and **service credential** (the code uses Amazon MSK
 # MAGIC   with IAM), reachable from the compute you use.
-# MAGIC - Lakebase, and a SQL warehouse for the console apps.
+# MAGIC - Lakebase. No SQL warehouse: the console apps read their customer pool from a file in a Unity Catalog volume.
 # MAGIC
 # MAGIC ## References
 # MAGIC

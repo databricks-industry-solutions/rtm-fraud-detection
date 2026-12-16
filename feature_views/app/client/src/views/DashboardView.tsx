@@ -183,6 +183,11 @@ export function DashboardView() {
   const autoOffDone = autoOff?.turned_off_at
     ? `Turned off automatically at ${new Date(autoOff.turned_off_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} after ${autoOff.idle_min} min with no activity. `
     : '';
+  // The Sawtooth day-partition guard that Warm up starts (shown for 30 min after its start).
+  const guard = live?.guard;
+  const guardNote = guard?.started_at && Date.now() - guard.started_at < 30 * 60_000
+    ? guard.error ? ` · Day-partition guard could not start: ${guard.error.slice(0, 120)}` : guard.run_id ? ` · Day partitions checked (guard run ${guard.run_id})` : ' · Checking day partitions'
+    : '';
   const pipeNote = {
     checking: 'Checking the live pipelines...',
     off: autoOffDone + (power?.paused
@@ -194,7 +199,7 @@ export function DashboardView() {
       ? `${powerStep}, then starting the pipelines and warming the serving endpoints${warmSecs !== null ? ` · ${warmSecs}s` : ''}`
       : rtm.length && rtmUp === rtm.length && !servingWarming
       ? `Pipelines running, waiting until test events come through in under 1 s${pipes?.probe_ms != null ? ` · last one ${(pipes.probe_ms / 1000).toFixed(1)} s` : ''}${warmSecs !== null ? ` · ${warmSecs}s` : ''}`
-      : `Warming up takes about 3 minutes · starting Kafka ingestion, the Real-Time Mode pipelines and the serving endpoints · ${rtmUp}/${rtm.length || '?'} pipelines running · endpoints ${servingWarming ? 'warming' : 'warm'}${warmSecs !== null ? ` · ${warmSecs}s` : ''}`,
+      : `Warming up takes about 3 minutes · starting Kafka ingestion, the Real-Time Mode pipelines and the serving endpoints · ${rtmUp}/${rtm.length || '?'} pipelines running · endpoints ${servingWarming ? 'warming' : 'warm'}${warmSecs !== null ? ` · ${warmSecs}s` : ''}${guardNote}`,
     stopping: pausingLakebase
       ? 'Pipelines stopped. Pausing Lakebase; the serving endpoints scale to zero on their own.'
       : 'Shutting down takes about 5 minutes: the pipelines stop, then Lakebase pauses and the serving endpoints scale to zero. Press Warm up to start again as soon as they stop.',
@@ -202,7 +207,8 @@ export function DashboardView() {
     ready: (trafficOn
       ? 'Live pipelines running'
       : `Step 2: start live traffic. The pipelines stay on until you press Turn off pipelines.${autoOffNote}`)
-      + (powerStep ? ` ${powerStep} in the background; 30-day features refresh when it finishes.` : ''),
+      + (powerStep ? ` ${powerStep} in the background; 30-day features refresh when it finishes.` : '')
+      + guardNote,
     unknown: 'Could not read the live pipelines',
   }[phase];
   const pipeError = pipes?.failed.length ? `Failed to start: ${pipes.failed.join(', ')}. Press Warm up to retry.` : pipes?.error ?? power?.error;

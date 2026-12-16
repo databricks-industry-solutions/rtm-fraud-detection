@@ -23,6 +23,8 @@ def resolve(value: str) -> str:
 
 
 env = [{**e, "value": resolve(e["value"])} if isinstance(e.get("value"), str) else e for e in app["config"]["env"]]
+# The Apps API rejects an empty value; an optional variable left blank (e.g. warehouse_id) means "not set".
+env = [e for e in env if e.get("value") or e.get("value_from")]  # also drops entries the summary left without a value
 unresolved = [e["name"] for e in env if "${" in str(e.get("value", ""))]
 if unresolved:
     sys.exit("unresolved references in app env: " + ", ".join(unresolved))
