@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   freshPointsSince, lastRunSnapshot, liveView, nextPayment, pct, startStream, startTraffic, stats, stopTraffic, trafficState,
-  tryPayment, TRY_PROFILES,
+  tryPayment, TRY_PROFILES, SCORE_ERROR_SHOW_MS,
   type Payment, type ScoreResult,
 } from './stream';
 import { mockCustomers, mockFreshness, mockLookup, mockProduce, mockScore } from './mock';
@@ -135,6 +135,33 @@ describe('payment stream', () => {
     expect(spike.payment_type).toBe('wire');
     expect(spike.dest).not.toBe(spike.origin);
   }, 20_000);
+
+  it('shows a scorer error only while it is recent, and keeps the count', async () => {
+    let failing = true;
+    startStream({
+      host: 'https://example.invalid', getToken: async () => 't', connection: 'c', credential: 'c', topic: 't', warmupMs: 0,
+      customers: () => mockCustomers(50),
+      score: async (payments) => payments.map((p) => (failing ? { error: 'online store unavailable' } : { fraud_probability: 0.1, decision: 'APPROVE' as const, latencyMs: 5 })),
+      produce: async () => undefined,
+      lookup: mockLookup,
+    });
+    await startTraffic(20, 30);
+    await sleep(600);
+    failing = false;
+    await sleep(400);
+    expect(stats().score_error).toBe('online store unavailable'); // just happened
+    const errors = stats().score_errors;
+    expect(errors).toBeGreaterThan(0);
+    const real = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + SCORE_ERROR_SHOW_MS + 1_000);
+    try {
+      expect(stats().score_error).toBeNull(); // the scorer answers again: no stale banner
+      expect(stats().score_errors).toBe(errors);
+    } finally {
+      vi.restoreAllMocks();
+      stopTraffic();
+    }
+  }, 10_000);
 
   it('records a scorer failure on the payment and still writes it to Kafka', async () => {
     const produced: Payment[] = [];
