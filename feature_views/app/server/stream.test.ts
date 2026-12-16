@@ -141,7 +141,7 @@ describe('payment stream', () => {
     startStream({
       host: 'https://example.invalid', getToken: async () => 't', connection: 'c', credential: 'c', topic: 't', warmupMs: 0,
       customers: () => mockCustomers(50),
-      score: async (payments) => payments.map((p) => (failing ? { error: 'online store unavailable' } : { fraud_probability: 0.1, decision: 'APPROVE' as const, latencyMs: 5 })),
+      score: async (payments) => payments.map(() => (failing ? { error: 'online store unavailable' } : { fraud_probability: 0.1, decision: 'APPROVE' as const, latencyMs: 5 })),
       produce: async () => undefined,
       lookup: mockLookup,
     });
