@@ -289,6 +289,11 @@ const scoreSamples: { at: number; ms: number }[] = [];
 const servingSamples: { at: number; ms: number }[] = [];
 let scoreErrors = 0;
 let lastScoreError = '';
+let lastScoreErrorAt = 0;
+// The Live stream shows a scorer error only while it is recent: a few failed calls (e.g. right after Warm up wakes the
+// online store) should not keep a red banner up for the whole session once the scorer answers again.
+export const SCORE_ERROR_SHOW_MS = 30_000;
+let lastScoreErrorLogAt = 0;
 let skippedTicks = 0;
 // Per customer, the payments of the last 10 minutes (MOCK mode builds its streaming features from these).
 const history = new Map<string, { at: number; amount: number }[]>();
@@ -432,6 +437,11 @@ async function scoreAll(d: StreamDeps, items: { payment: Payment; scenario: Scen
     if ('error' in r) {
       scoreErrors += 1;
       lastScoreError = r.error;
+      lastScoreErrorAt = Date.now();
+      if (lastScoreErrorAt - lastScoreErrorLogAt > SCORE_ERROR_SHOW_MS) {
+        lastScoreErrorLogAt = lastScoreErrorAt;
+        console.warn(`[scorer] call failed (${scoreErrors} so far this session): ${r.error.slice(0, 240)}`);
+      }
       return { ...base, p: null, decision: null, score_ms: null, error: r.error };
     }
     scoreSamples.push({ at: Date.now(), ms: r.latencyMs });
@@ -513,6 +523,7 @@ export async function startTraffic(eps: number, seconds: number): Promise<void> 
   freshLog.length = 0;
   scoreErrors = 0;
   lastScoreError = '';
+  lastScoreErrorAt = 0;
   skippedTicks = 0;
   bursts = [];
   const now = Date.now();
@@ -588,7 +599,7 @@ export function stats() {
     decisions_120s: { APPROVE: count('APPROVE'), STEP_UP: count('STEP_UP'), DECLINE: count('DECLINE'), total: decided.length },
     flagged_60s: last60.filter(flaggedDecision).length,
     score_errors: scoreErrors,
-    score_error: lastScoreError || null,
+    score_error: lastScoreError && now - lastScoreErrorAt < SCORE_ERROR_SHOW_MS ? lastScoreError : null, // recent only
     skipped_ticks: skippedTicks,
     customers: customers.length,
     customers_error: customersError || null,
