@@ -1,0 +1,32 @@
+# Guard: keep the Sawtooth online tables' day partitions ahead. Feature Store's nightly job adds them, but it fails
+# while the online store is disabled (the console's auto-off), and a day with no partition stops the 30-day features.
+# Runs before that 02:00 UTC job; 8 days ahead rides out a missed run or a paused schedule.
+resources:
+  jobs:
+    fv_sawtooth_partitions:
+      name: "[RTM Fraud · Feature Views] Guard · Sawtooth day partitions"
+      tags:
+        project: rtm-fraud
+        track: feature-views
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 1 * * ?"
+        timezone_id: UTC
+      parameters:
+      - name: catalog
+        default: ${var.catalog}
+      - name: schema
+        default: ${var.schema}
+      - name: online_store_name
+        default: ${var.online_store_name}
+      - name: days_ahead
+        default: "8"
+      environments:
+      - environment_key: serverless
+        spec:
+          environment_version: '6'
+      tasks:
+      - task_key: ensure_partitions
+        environment_key: serverless
+        notebook_task:
+          notebook_path: ../notebooks/ops/ensure_sawtooth_partitions.py
