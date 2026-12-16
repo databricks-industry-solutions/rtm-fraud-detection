@@ -11,6 +11,7 @@ import {
 import { parseScores } from './scores.js';
 import { autoOffStatus, pipelineStatus, startPipelines, turnOff, warmUp, type Phase } from './pipelines.js';
 import { catchUpBatch, holdPaused, isPaused, pause, powerReady, powerStatus, resume, startPower } from './power.js';
+import { triggerPartitionGuard } from './guard.js';
 import { mockApi, mockCustomers, mockFreshness, mockLookup, mockProduce, mockScore } from './mock.js';
 
 // ---------------------------------------------------------------------------
@@ -36,6 +37,8 @@ const SCORER_ENDPOINT = process.env.SCORER_ENDPOINT ?? 'fraud-scorer-realtime';
 // Feature Serving endpoint over the fraud_customer_features FeatureSpec: batch + streaming stored features for one
 // customer_id. Used to time event -> servable.
 const FEATURE_ENDPOINT = process.env.FEATURE_ENDPOINT ?? 'fraud-customer-features';
+// Sawtooth partition guard job (fv_sawtooth_partitions): Warm up starts it once Lakebase is awake. Unset: skipped.
+const GUARD_JOB_ID = Number(process.env.GUARD_JOB_ID ?? '') || null;
 const KAFKA_CONNECTION = process.env.KAFKA_CONNECTION ?? 'msk_kafka';
 const KAFKA_CREDENTIAL = process.env.KAFKA_CREDENTIAL ?? 'msk_kafka';
 const KAFKA_TOPIC = process.env.KAFKA_TOPIC ?? 'fins-payment-events';
@@ -533,6 +536,8 @@ function startBackground() {
       // Lakebase first; the batch catch-up waits until the Real-Time Mode pipelines have settled (afterReady).
       prepare: async () => {
         await resume();
+        // Add any missing Sawtooth day partitions before the Real-Time Mode pipelines write (does not block Warm up).
+        if (GUARD_JOB_ID) void triggerPartitionGuard(spApi, GUARD_JOB_ID);
         void warmServingRetry().catch((e) => console.warn('[warmup] endpoints did not warm:', String(e).slice(0, 200)));
       },
       whenStopped: pause,

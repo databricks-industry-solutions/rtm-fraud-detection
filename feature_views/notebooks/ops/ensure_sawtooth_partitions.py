@@ -7,7 +7,7 @@
 # MAGIC console's auto-off disables it between demos. With no partition for today, the Real-Time Mode pipeline cannot
 # MAGIC write the 30-day features.
 # MAGIC
-# MAGIC This job runs daily (`fv_sawtooth_partitions`, 01:00 UTC). It:
+# MAGIC The console's Warm up starts this job (`fv_sawtooth_partitions`); it can also be run by hand. It:
 # MAGIC 1. enables the online store if it is disabled, and disables it again at the end;
 # MAGIC 2. adds every missing daily partition from yesterday through `days_ahead` days ahead, for each table split
 # MAGIC    into daily partitions;

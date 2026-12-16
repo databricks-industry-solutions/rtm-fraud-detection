@@ -43,7 +43,7 @@ the customer's features as they stood before that payment; the payment then upda
 | `notebooks/part2_realtime/07–10, 08b` | Kafka topic and producer, streaming features, UDF features, real-time scorer, Feature Serving |
 | `notebooks/common/` | `feature_catalog` (single source of names and helpers), `ro_query` (route-optimized queries) |
 | `notebooks/benchmark/` | Serving latency and feature freshness |
-| `notebooks/ops/` | `ensure_sawtooth_partitions`: daily guard for the Sawtooth online tables' day partitions |
+| `notebooks/ops/` | `ensure_sawtooth_partitions`: guard for the Sawtooth online tables' day partitions (run on Warm up) |
 | `app/` | Feature Views fraud console (Databricks App: AppKit, React + Express) |
 | `resources/` | Bundle resources: Part 1, Part 2, end-to-end jobs, the partition guard job, console |
 | `databricks.yml` | This track's bundle (`rtm-fraud-feature-views`) |
@@ -97,8 +97,9 @@ Dev workspace, serverless, live console traffic at 20 payments/s:
   (mode `replay`) waits for its hourly run instead of triggering it (up to `backfill_wait_min`, default 90).
 - **Sawtooth tables need a partition per day.** A Sawtooth online table is split into daily partitions, which Feature
   Store's nightly job adds. That job fails while the online store is disabled (the console's Turn off and auto-off
-  disable it), and without today's partition the 30-day features stop updating. The `fv_sawtooth_partitions` job
-  (daily, 01:00 UTC) keeps 8 days ahead in place, enabling the store for the run if needed and disabling it again.
+  disable it), and without today's partition the 30-day features stop updating. The console's **Warm up** starts the
+  `fv_sawtooth_partitions` job, which adds the next 8 days before the pipelines write; you can also run it by hand
+  (it enables the store for the run if needed and disables it again).
 - **Route-optimized endpoints need a downscoped OAuth token** minted by a service principal with `CAN_QUERY`: a
   dedicated query service principal, or the console's own.
 
