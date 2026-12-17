@@ -14,6 +14,9 @@ export interface PipelineDeps {
   // it has to be up first. Turn off runs whenStopped once every pipeline has stopped.
   prepare?: () => Promise<void>;
   whenStopped?: () => Promise<void>;
+  // True while the demo is paused (Turn off / auto-off disabled the online store). Pipelines that run then can only
+  // fail and retry, so the watchdog stops them.
+  paused?: () => boolean;
   // Runs once the Real-Time Mode pipelines are writing: settleMs after the test events pass (Ready), or, when nobody
   // watches the page and no test events run, settleMs + UNWATCHED_MS after every pipeline reports RUNNING. Armed by
   // Warm up and at app start, disarmed by Turn off. RUNNING alone is not enough: the first rows land about 5 minutes
@@ -297,6 +300,20 @@ export async function watch(): Promise<void> {
   if (readError || !loaded) return;
   await afterStop(d);
   if (await autoOff(d)) return;
+  // Paused, but something started the pipelines (e.g. a restart from outside the console): with the online store off
+  // they fail and retry for hours. Stop them. Warm up clears paused before it starts anything, so this never races it.
+  if (d.paused?.() && !preparing && !queued && !pauseWhenStopped) {
+    const strays = pipes.filter((x) => x.state === 'RUNNING' || STARTING.has(x.state));
+    for (const x of strays) {
+      console.log(`[watchdog] demo is paused but ${x.label} (${x.id}) is ${x.state}: stopping it`);
+      await d.api('POST', `/api/2.0/pipelines/${x.id}/stop`).catch((e) => console.warn('[watchdog] stop failed:', String(e).slice(0, 200)));
+    }
+    if (strays.length) {
+      refreshedAt = 0;
+      await refresh();
+      return;
+    }
+  }
   const rtmActive = pipes.some((p) => p.role === 'rtm' && ACTIVE.has(p.state));
   if (rtmActive || preparing || queued || Date.now() - requestedAt < WARM_GRACE_MS) return;
   const idleIngest = pipes.filter((p) => p.role === 'ingestion' && (p.state === 'RUNNING' || STARTING.has(p.state)));

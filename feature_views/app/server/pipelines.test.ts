@@ -212,6 +212,25 @@ describe('live pipelines', () => {
     expect(autoOffStatus()?.off_in_s).toBeNull();
   });
 
+  it('watchdog stops pipelines that run while the demo is paused', async () => {
+    await turnOff();
+    const ws = workspace();
+    let paused = true;
+    Object.assign(ws.state.ing, { state: 'RUNNING', update: 'RUNNING' }); // started from outside the console
+    Object.assign(ws.state.rtm1, { state: 'STARTING', update: 'CREATED' }); // a retry-on-failure update
+    startPipelines({ api: ws.api, stream: 'c.s.stream', features: ['c.s.f1', 'c.s.f2'], paused: () => paused }, 0);
+    await watch();
+    expect(Object.values(ws.state).every((x) => x.state === 'IDLE')).toBe(true);
+    expect(ws.calls.sort()).toEqual(['POST /api/2.0/pipelines/ing/stop', 'POST /api/2.0/pipelines/rtm1/stop', 'POST /api/2.0/pipelines/rtm2/stop']);
+
+    // Not paused (a demo is on): the watchdog leaves running pipelines alone.
+    paused = false;
+    Object.assign(ws.state.rtm1, { state: 'RUNNING', update: 'RUNNING' });
+    ws.calls.length = 0;
+    await watch();
+    expect(ws.calls.filter((c) => c.includes('rtm1/stop'))).toEqual([]);
+  });
+
   it('watchdog leaves a fresh Warm up alone', async () => {
     await turnOff();
     const ws = workspace();

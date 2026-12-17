@@ -90,6 +90,9 @@ export interface PipelineStatus {
 /** The Sawtooth day-partition guard job's last start (server/guard.ts). */
 export interface GuardStatus { job_id: number | null; run_id: number | null; started_at: number | null; error: string | null }
 
+/** One serving endpoint as Warm up found it (server/endpointHealth.ts). */
+export interface EndpointHeal { name: string; action: 'ok' | 'updating' | 'redeployed' | 'error'; at: number; error?: string }
+
 export interface Live {
   server_ms: number;
   cursor: number;
@@ -111,6 +114,7 @@ export interface Live {
   serving: { status: 'WARMING' | 'READY' | 'ERROR'; at: number | null; error: string | null };
   power?: PowerStatus;
   guard?: GuardStatus; // Sawtooth partition guard, started by Warm up
+  endpoints?: EndpointHeal[]; // serving endpoints checked (and redeployed if stuck) by Warm up
   pipeline_times_error: string | null;
   sample_customers: string[];
 }

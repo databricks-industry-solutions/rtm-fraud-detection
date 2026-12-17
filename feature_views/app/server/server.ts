@@ -13,6 +13,7 @@ import { parseScores } from './scores.js';
 import { autoOffStatus, pipelineStatus, startPipelines, turnOff, warmUp, type Phase } from './pipelines.js';
 import { catchUpBatch, holdPaused, isPaused, pause, powerReady, powerStatus, resume, startPower } from './power.js';
 import { guardStatus, triggerPartitionGuard } from './guard.js';
+import { endpointHealStatus, healEndpoints } from './endpointHealth.js';
 import { mockApi, mockCustomers, mockFreshness, mockLookup, mockProduce, mockScore } from './mock.js';
 
 // ---------------------------------------------------------------------------
@@ -410,6 +411,7 @@ function routes(app: Application) {
       serving: { status: servingWarm.status, at: servingWarm.at, error: servingWarm.error },
       power: LAKEBASE_ENDPOINT ? powerStatus() : undefined,
       guard: GUARD_JOB_ID ? guardStatus() : undefined,
+      endpoints: endpointHealStatus(),
       pipeline_times_error: LAKEBASE_ENDPOINT ? pipelineTimesError() : null,
       sample_customers: knownCustomers().slice(0, 12).map((c) => c.customer_id),
     });
@@ -558,9 +560,12 @@ function startBackground() {
         await resume();
         // Add any missing Sawtooth day partitions before the Real-Time Mode pipelines write (does not block Warm up).
         if (GUARD_JOB_ID) void triggerPartitionGuard(spApi, GUARD_JOB_ID);
+        // An endpoint that woke while the store was off is stuck DEPLOYMENT_ABORTED: redeploy it before warming it.
+        await healEndpoints(spApi, [SCORER_ENDPOINT, FEATURE_ENDPOINT]);
         void warmServingRetry().catch((e) => console.warn('[warmup] endpoints did not warm:', String(e).slice(0, 200)));
       },
       whenStopped: pause,
+      paused: isPaused,
       afterReady: catchUpBatch,
     } : {}),
     ...(AUTO_OFF_IDLE_MIN > 0 ? {
