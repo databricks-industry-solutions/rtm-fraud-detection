@@ -24,8 +24,9 @@ resources:
         - {name: LAKEBASE_ENDPOINT, value: "projects/${var.online_store_name}/branches/production/endpoints/primary"}
         - {name: GUARD_JOB_ID, value: "${resources.jobs.fv_sawtooth_partitions.id}"}
       user_api_scopes: [sql, serving.serving-endpoints]
+      # CAN_MANAGE: Warm up redeploys an endpoint stuck after waking while the online store was off (endpointHealth.ts).
       resources:
       - name: scorer-endpoint
-        serving_endpoint: {name: "${var.scorer_realtime_endpoint}", permission: CAN_QUERY}
+        serving_endpoint: {name: "${var.scorer_realtime_endpoint}", permission: CAN_MANAGE}
       - name: feature-endpoint
-        serving_endpoint: {name: "${var.feature_serving_endpoint}", permission: CAN_QUERY}
+        serving_endpoint: {name: "${var.feature_serving_endpoint}", permission: CAN_MANAGE}

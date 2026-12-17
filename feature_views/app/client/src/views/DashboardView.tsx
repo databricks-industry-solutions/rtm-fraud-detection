@@ -188,6 +188,12 @@ export function DashboardView() {
   const guardNote = guard?.started_at && Date.now() - guard.started_at < 30 * 60_000
     ? guard.error ? ` · Day-partition guard could not start: ${guard.error.slice(0, 120)}` : guard.run_id ? ` · Day partitions checked (guard run ${guard.run_id})` : ' · Checking day partitions'
     : '';
+  // Endpoints Warm up found stuck and redeployed (shown for 30 min): the wait is longer than usual, not hung.
+  const recentHeal = (live?.endpoints ?? []).filter((x) => Date.now() - x.at < 30 * 60_000);
+  const redeployed = recentHeal.filter((x) => x.action === 'redeployed').map((x) => x.name);
+  const healFailed = recentHeal.filter((x) => x.action === 'error');
+  const healNote = (redeployed.length ? ` · Redeploying ${redeployed.join(' and ')} (it was stuck; about 8 min)` : '')
+    + (healFailed.length ? ` · Could not check ${healFailed.map((x) => x.name).join(', ')}: ${healFailed[0].error?.slice(0, 100) ?? ''}` : '');
   const pipeNote = {
     checking: 'Checking the live pipelines...',
     off: autoOffDone + (power?.paused
@@ -198,8 +204,8 @@ export function DashboardView() {
       : powerStep
       ? `${powerStep}, then starting the pipelines and warming the serving endpoints${warmSecs !== null ? ` · ${warmSecs}s` : ''}`
       : rtm.length && rtmUp === rtm.length && !servingWarming
-      ? `Pipelines running, waiting until test events come through in under 1 s${pipes?.probe_ms != null ? ` · last one ${(pipes.probe_ms / 1000).toFixed(1)} s` : ''}${warmSecs !== null ? ` · ${warmSecs}s` : ''}`
-      : `Warming up takes about 3 minutes · starting Kafka ingestion, the Real-Time Mode pipelines and the serving endpoints · ${rtmUp}/${rtm.length || '?'} pipelines running · endpoints ${servingWarming ? 'warming' : 'warm'}${warmSecs !== null ? ` · ${warmSecs}s` : ''}${guardNote}`,
+      ? `Pipelines running, waiting until test events come through in under 1 s${pipes?.probe_ms != null ? ` · last one ${(pipes.probe_ms / 1000).toFixed(1)} s` : ''}${warmSecs !== null ? ` · ${warmSecs}s` : ''}${healNote}`
+      : `Warming up takes about 3 minutes · starting Kafka ingestion, the Real-Time Mode pipelines and the serving endpoints · ${rtmUp}/${rtm.length || '?'} pipelines running · endpoints ${servingWarming ? 'warming' : 'warm'}${warmSecs !== null ? ` · ${warmSecs}s` : ''}${guardNote}${healNote}`,
     stopping: pausingLakebase
       ? 'Pipelines stopped. Pausing Lakebase; the serving endpoints scale to zero on their own.'
       : 'Shutting down takes about 5 minutes: the pipelines stop, then Lakebase pauses and the serving endpoints scale to zero. Press Warm up to start again as soon as they stop.',
