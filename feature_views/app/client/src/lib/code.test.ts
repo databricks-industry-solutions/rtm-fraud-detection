@@ -96,12 +96,12 @@ describe('How it works code excerpts', () => {
   it('builds workspace links from repo-root paths, dropping .py for notebooks', () => {
     const config: AppConfig = {
       catalog: 'c', schema: 's', scorer_endpoint: 'r', feature_endpoint: 'f', kafka_topic: 't', online_store: 'store-x', mock: false,
-      workspace_host: 'https://h', files_path: '/Workspace/Users/u/.bundle/b/dev/files',
+      workspace_host: 'https://h', files_path: '/Workspace/Shared/.bundle/b/dev/files',
     };
     expect(workspaceUrl(config, 'feature_views/notebooks/part1_batch/04_train_scorer.py'))
-      .toBe('https://h/#workspace/Users/u/.bundle/b/dev/files/feature_views/notebooks/part1_batch/04_train_scorer');
+      .toBe('https://h/#workspace/Shared/.bundle/b/dev/files/feature_views/notebooks/part1_batch/04_train_scorer');
     expect(workspaceUrl(config, 'feature_views/app/server/stream.ts'))
-      .toBe('https://h/#workspace/Users/u/.bundle/b/dev/files/feature_views/app/server/stream.ts');
+      .toBe('https://h/#workspace/Shared/.bundle/b/dev/files/feature_views/app/server/stream.ts');
     expect(workspaceUrl(null, 'x')).toBe('');
   });
 });

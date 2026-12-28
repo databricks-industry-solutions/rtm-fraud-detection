@@ -16,6 +16,7 @@ from pathlib import Path
 # Configuration
 DATABRICKS_HOST = os.environ.get('DATABRICKS_HOST', 'https://e2-demo-field-eng.cloud.databricks.com')
 DATABRICKS_TOKEN = os.environ.get('DATABRICKS_TOKEN', '')
+DATABRICKS_LOGO_URL = os.environ.get('DATABRICKS_LOGO_URL', 'https://databricks-prod-cloudfront.cloud.databricks.com/static/811f68f9f55e3a5330b6e6ae1e54c07fc5ec7224f15be529de3400226e2eca3a/db-nav-logo.svg')
 
 # Databricks brand colors
 COLORS = {
@@ -295,7 +296,7 @@ def create_wrapper_html(notebook_name, notebook_html, all_notebooks):
 </head>
 <body>
     <div class="header">
-        <img src="https://databricks-prod-cloudfront.cloud.databricks.com/static/811f68f9f55e3a5330b6e6ae1e54c07fc5ec7224f15be529de3400226e2eca3a/db-nav-logo.svg" 
+        <img src="{DATABRICKS_LOGO_URL}" 
              class="logo" alt="Databricks">
         <div class="title">{title}</div>
         <a href="{os.environ.get('GITHUB_SERVER_URL', '')}/{os.environ.get('GITHUB_REPOSITORY', '')}" 
@@ -526,7 +527,7 @@ def main():
 </head>
 <body>
     <div class="header">
-        <img src="https://databricks-prod-cloudfront.cloud.databricks.com/static/811f68f9f55e3a5330b6e6ae1e54c07fc5ec7224f15be529de3400226e2eca3a/db-nav-logo.svg" 
+        <img src="{DATABRICKS_LOGO_URL}" 
              class="logo" alt="Databricks">
         <div class="title">{title}</div>
         <a href="{os.environ.get('GITHUB_SERVER_URL', '')}/{os.environ.get('GITHUB_REPOSITORY', '')}" 

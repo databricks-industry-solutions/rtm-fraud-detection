@@ -3,7 +3,7 @@ import { defaultCustomersFile, parseCustomersFile } from './customersFile';
 
 describe('customer pool file', () => {
   it('lives in the artifacts volume of the schema', () => {
-    expect(defaultCustomersFile('users', 'sixuan_he')).toBe('/Volumes/users/sixuan_he/artifacts/console_customers.json');
+    expect(defaultCustomersFile('main', 'fraud_demo')).toBe('/Volumes/main/fraud_demo/artifacts/console_customers.json');
   });
 
   it('parses JSON lines written by pandas to_json(lines=True)', () => {

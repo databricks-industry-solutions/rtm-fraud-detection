@@ -96,11 +96,11 @@ describe('How it works code excerpts', () => {
 
   it('builds workspace links from the repo root, dropping .py for notebooks', () => {
     const config: AppConfig = { catalog: 'c', schema: 's', kafka_topic: 't', mock: false,
-      workspace_host: 'https://h', files_path: '/Workspace/Users/u/.bundle/b/dev/files',
+      workspace_host: 'https://h', files_path: '/Workspace/Shared/.bundle/b/dev/files',
       diy: { endpoint: null, database: 'databricks_postgres', schema: 'rtm_diy', job_id: null } };
-    expect(workspaceUrl(config, 'diy/notebooks/02_ml_lakebase.py')).toBe('https://h/#workspace/Users/u/.bundle/b/dev/files/diy/notebooks/02_ml_lakebase');
-    expect(workspaceUrl(config, 'diy/notebooks/resources/00_config.py')).toBe('https://h/#workspace/Users/u/.bundle/b/dev/files/diy/notebooks/resources/00_config');
-    expect(workspaceUrl(config, 'diy/app/server/stream.ts')).toBe('https://h/#workspace/Users/u/.bundle/b/dev/files/diy/app/server/stream.ts');
+    expect(workspaceUrl(config, 'diy/notebooks/02_ml_lakebase.py')).toBe('https://h/#workspace/Shared/.bundle/b/dev/files/diy/notebooks/02_ml_lakebase');
+    expect(workspaceUrl(config, 'diy/notebooks/resources/00_config.py')).toBe('https://h/#workspace/Shared/.bundle/b/dev/files/diy/notebooks/resources/00_config');
+    expect(workspaceUrl(config, 'diy/app/server/stream.ts')).toBe('https://h/#workspace/Shared/.bundle/b/dev/files/diy/app/server/stream.ts');
     expect(workspaceUrl(null, 'x')).toBe('');
   });
 });
