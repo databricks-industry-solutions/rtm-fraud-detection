@@ -35,7 +35,7 @@
     "@databricks/sdk-experimental": "0.17.0"
   },
   "devDependencies": {
-    "@databricks/appkit-ui": "0.38.1",
+    "@databricks/appkit-ui": "0.117.1",
     "@eslint/js": "9.39.5",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "^4.3.3",
