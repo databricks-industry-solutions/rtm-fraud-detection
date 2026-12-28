@@ -79,6 +79,6 @@
     "typescript-eslint": "8.73.0",
     "vitest": "^5.0.2",
     "world-atlas": "2.0.2",
-    "zod": "4.3.6"
+    "zod": "4.6.6"
   }
 }
