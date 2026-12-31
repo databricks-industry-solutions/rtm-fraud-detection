@@ -30,7 +30,7 @@
   "license": "Unlicensed",
   "description": "Real-time payment fraud detection Databricks App (DIY · Spark Real-Time Mode)",
   "dependencies": {
-    "@databricks/appkit": "0.38.1",
+    "@databricks/appkit": "0.117.1",
     "@databricks/lakebase": "0.3.0",
     "@databricks/sdk-experimental": "0.17.0"
   },
